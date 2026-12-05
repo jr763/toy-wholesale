@@ -573,7 +573,7 @@ body.dg-active{cursor:grabbing;}
 <div id="tab-returns" class="page">
   <div class="page-header">
     <div><h2>退貨管理</h2></div>
-    <button class="btn btn-primary" onclick="openReturnModal()">＋ 新增退貨</button>
+    <div style="display:flex;gap:7px;flex-wrap:wrap;"><button class="btn btn-secondary" onclick="openNoShipReturn()">＋ 無出貨單退貨</button><button class="btn btn-primary" onclick="openReturnModal()">＋ 新增退貨</button></div>
   </div>
   <div style="margin-bottom:12px;"><input id="return-search" placeholder="依商品名稱篩選…" oninput="renderReturns()" style="max-width:300px;"></div>
   <div id="returns-list"></div>
@@ -1272,6 +1272,33 @@ body.dg-active{cursor:grabbing;}
   <div class="modal" style="max-width:700px;">
     <div class="modal-header"><h3>建立出貨單</h3><button class="modal-close" onclick="closeModal('modal-shipment')">×</button></div>
     <div class="modal-body" id="ship-body"></div>
+  </div>
+</div>
+
+<!-- 無出貨單退貨 -->
+<div class="modal-overlay" id="modal-noship">
+  <div class="modal" style="max-width:480px;">
+    <div class="modal-header"><h3 id="ns-title">無出貨單退貨</h3><button class="modal-close" onclick="closeModal('modal-noship')">×</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group"><label>客戶 <span class="req">*</span></label><select id="ns-cust"></select></div>
+        <div class="form-group"><label>日期</label><input id="ns-date" type="date"></div>
+        <div class="form-group full"><label>備註（選填）</label><input id="ns-note" placeholder="例：舊貨退回、哪個商品"></div>
+      </div>
+      <div style="margin-top:12px;font-size:13px;font-weight:700;">退貨（售價 × 數量）</div>
+      <div style="display:flex;gap:7px;align-items:flex-end;margin:6px 0;">
+        <div class="form-group" style="flex:1;"><label>售價</label><input id="ns-price" type="number" inputmode="decimal" min="0" placeholder="0"></div>
+        <div class="form-group" style="flex:0 0 90px;"><label>數量</label><input id="ns-qty" type="number" inputmode="numeric" min="1" value="1"></div>
+        <button class="btn btn-green" onclick="addNsRow()" style="align-self:flex-end;">＋</button>
+      </div>
+      <div id="ns-rows"></div>
+      <div id="ns-total" style="margin-top:8px;font-size:14px;"></div>
+      <div style="font-size:11px;color:var(--text3);margin-top:4px;">不動庫存；會算進該客戶的算帳，當成扣款。</div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="saveNoShipReturn()">儲存</button>
+        <button class="btn btn-secondary" onclick="closeModal('modal-noship')">取消</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -4319,6 +4346,45 @@ let retItems=[];
 let _rSelPid=null;
 let editReturnId=null;
 function onReasonChange(){}
+// ── 無出貨單退貨：只記 售價×數量，不動庫存；算帳時當成該客戶的扣款 ──
+let _nsRows=[],_nsEditId=null;
+function openNoShipReturn(editId){
+  _nsEditId=editId||null;_nsRows=[];
+  G('ns-cust').innerHTML='<option value="">-- 選擇客戶 --</option>'+db.customers.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+  G('ns-date').value=today();G('ns-note').value='';G('ns-price').value='';G('ns-qty').value=1;
+  if(editId){
+    const r=db.returns.find(x=>x.id===editId);
+    if(r){G('ns-cust').value=r.customerId||'';G('ns-date').value=r.date||today();G('ns-note').value=r.detail||'';_nsRows=(r.priceItems||[]).map(i=>({price:i.price,qty:i.qty}));}
+  }
+  G('ns-title').textContent=editId?'編輯無出貨單退貨':'無出貨單退貨';
+  renderNsRows();openModal('modal-noship');
+}
+function addNsRow(){
+  const price=parseFloat(G('ns-price').value),qty=parseInt(G('ns-qty').value);
+  if(!(price>=0)||G('ns-price').value===''||!(qty>0)){toastAlert('請輸入售價和數量','warn');return;}
+  _nsRows.push({price,qty});G('ns-price').value='';G('ns-qty').value=1;renderNsRows();G('ns-price').focus();
+}
+function renderNsRows(){
+  G('ns-rows').innerHTML=_nsRows.map((r,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px;"><span>$${fmt(r.price)} × ${r.qty}</span><button class="btn btn-xs btn-secondary" onclick="_nsRows.splice(${i},1);renderNsRows()">✕</button></div>`).join('');
+  const cust=db.customers.find(c=>c.id===G('ns-cust').value);
+  const sum=_nsRows.reduce((s,r)=>s+r.price*r.qty,0);
+  G('ns-total').innerHTML=_nsRows.length?`售價合計 $${fmt(sum)}${cust?`　｜　扣款（單價）<strong style="color:var(--red);">$${fmt(shipAmountByUnit(_nsRows,cust))}</strong>`:''}`:'';
+}
+async function saveNoShipReturn(){
+  const cid=G('ns-cust').value;
+  if(!cid){toastAlert('請選擇客戶','warn');return;}
+  if(!_nsRows.length){toastAlert('請至少加一筆退貨','warn');return;}
+  const rec={customerId:cid,date:G('ns-date').value||today(),detail:G('ns-note').value.trim(),priceItems:_nsRows.map(r=>({...r})),noShip:true,items:[],reason:'無出貨單退貨',disposition:'無出貨單'};
+  if(_nsEditId){const i=db.returns.findIndex(x=>x.id===_nsEditId);if(i>=0)db.returns[i]={...db.returns[i],...rec};}
+  else db.returns.push({id:uid(),...rec});
+  closeModal('modal-noship');renderReturns();
+  if(document.getElementById('tab-accounting')?.classList.contains('active'))renderAccounting();
+  await saveReturns();toastAlert('已儲存','success');
+}
+async function deleteNoShipReturn(id){
+  if(!confirm('刪除這筆無出貨單退貨？'))return;
+  db.returns=db.returns.filter(x=>x.id!==id);renderReturns();await saveReturns();
+}
 function openReturnModal(editId){
   editReturnId=editId||null;
   retItems=[];_rSelPid=null;
@@ -4467,10 +4533,20 @@ function renderReturns(){
   const list=G('returns-list');if(!list)return;
   const q=(G('return-search')?.value||'').toLowerCase();
   let rows=[...db.returns].reverse();
-  if(q) rows=rows.filter(r=>(r.items||[]).some(i=>i.name.toLowerCase().includes(q)));
+  if(q) rows=rows.filter(r=>(r.items||[]).some(i=>(i.name||'').toLowerCase().includes(q))||(r.noShip&&(((db.customers.find(x=>x.id===r.customerId)||{}).name||'').toLowerCase().includes(q)||(r.detail||'').toLowerCase().includes(q))));
   const dispBadge={'退庫':'badge-green',報廢:'badge-red',待修理:'badge-orange'};
   list.innerHTML=rows.length?rows.map(r=>{
     const cust=db.customers.find(x=>x.id===r.customerId);
+    if(r.noShip){
+      const amt=cust?shipAmountByUnit(r.priceItems,cust):0;
+      return `<div class="card" style="margin-bottom:10px;">
+        <div style="font-size:12px;color:var(--text3);">${r.date}</div>
+        <div style="font-size:15px;font-weight:700;margin:3px 0;">${cust?cust.name:'—'} <span class="badge badge-orange">無出貨單</span></div>
+        ${r.detail?`<div style="font-size:12px;color:var(--text2);">${r.detail}</div>`:''}
+        <div style="margin-top:6px;font-size:13px;">${(r.priceItems||[]).map(i=>`$${fmt(i.price)} × ${i.qty}`).join('、')}　<strong style="color:var(--red);">扣款 $${fmt(amt)}</strong></div>
+        <div style="margin-top:8px;display:flex;gap:6px;"><button class="btn btn-sm btn-secondary" onclick="openNoShipReturn('${r.id}')">✏️ 編輯</button><button class="btn btn-sm btn-secondary" onclick="deleteNoShipReturn('${r.id}')">🗑 刪除</button></div>
+      </div>`;
+    }
     return `<div class="card" style="margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:7px;">
         <div>
@@ -4500,6 +4576,7 @@ function renderReturns(){
   // Chart 1: reasons
   const reasonMap={};
   allRet.forEach(r=>{const k=r.reason||'未知';reasonMap[k]=(reasonMap[k]||0)+(r.items||[]).reduce((s,i)=>s+i.qty,0);});
+  delete reasonMap['無出貨單退貨'];
   const r1labels=Object.keys(reasonMap);const r1data=Object.values(reasonMap);
   if(_retChart1)_retChart1.destroy();
   if(r1labels.length){
@@ -4773,10 +4850,10 @@ async function saveEditShipment(){
 // ── 算帳 ──────────────────────────────────────
 // ── 出貨單保留規則：結帳前一律看得到；結帳並確認收齊款項後，只顯示 3 個月（超過的先隱藏，雲端資料仍在）──
 function shipSettledDate(s){
-  const o=db.orders.find(x=>x.id===s.orderId);if(!o||!s.date)return null;
+  const o=db.orders.find(x=>x.id===s.orderId);const _cid=o?o.customerId:s.customerId;if(!_cid||!s.date)return null;
   const y=s.date.slice(0,4),m=s.date.slice(5,7);
   for(const mk of [m,'all']){
-    const key=o.customerId+'_'+y+'_'+mk;
+    const key=_cid+'_'+y+'_'+mk;
     const bill=(db.accountingBills||{})[key];if(!bill)continue;
     const recs=(db.payments||{})[key]||[];
     const paid=recs.reduce((a,p)=>a+p.amount,0);
@@ -4869,6 +4946,18 @@ function calcAccountingData(year, month, custId){
     if(!isSup)custMap[cid].total+=total;
   });
 
+  // 無出貨單退貨：當成一張「只有退貨」的虛擬出貨單放進該客戶，跟其他出貨單一樣可勾選、可試算
+  (db.returns||[]).filter(r=>r.noShip&&r.date&&r.customerId).forEach(r=>{
+    if(custId&&r.customerId!==custId)return;
+    if(year&&!r.date.startsWith(year))return;
+    if(month&&r.date.slice(5,7)!==month)return;
+    const vs={id:'nr_'+r.id,date:r.date,customerId:r.customerId,items:[],returnItems:r.priceItems||[],noShipReturn:true,retNote:r.detail||''};
+    if(shipArchived(vs))return;
+    const cust=db.customers.find(x=>x.id===r.customerId);if(!cust)return;
+    if(!custMap[cust.id])custMap[cust.id]={cust,shipments:[],total:0};
+    custMap[cust.id].shipments.push({...vs,total:0,superseded:false});
+  });
+
   // 扣除退貨（從出貨單的 returnItems 讀取）
   Object.values(custMap).forEach(d=>{
     d.shipments.forEach(s=>{
@@ -4939,7 +5028,7 @@ function accTrialPanel(k,d,cashDiscount){
     const on=!!t.sel[s.id];if(on){sub+=net;n++;}
     return `<label style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;cursor:pointer;">
       <input type="checkbox" ${on?'checked':''} onchange="toggleTrialShip('${k}','${s.id}')" style="width:18px;height:18px;">
-      <span style="flex:1;color:var(--text2);">${s.date}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複</span>':''}</span>
+      <span style="flex:1;color:var(--text2);">${s.date}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複</span>':''}</span>
       <span style="font-weight:600;">$${fmt(s.total)}${ret>0?`<span style="color:var(--red);margin-left:4px;">-$${fmt(ret)}</span><span style="color:var(--accent);margin-left:4px;">=$${fmt(net)}</span>`:''}</span>
     </label>`;}).join('');
   sub=Math.round(sub*10)/10;
@@ -5017,7 +5106,7 @@ function renderAccounting(){
       const isChecked=_isOn(s);
       return `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;">
         <input type="checkbox" ${isChecked?'checked':''} ${bill?'disabled':''} onchange="toggleAccountingShip('${s.id}','${d.cust.id}','${year}','${month||'all'}',${finalAmount})" style="width:16px;height:16px;cursor:${bill?'not-allowed':'pointer'};flex-shrink:0;opacity:${bill?0.6:1};">
-        <div style="color:var(--text2);flex:1;">${s.date}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複，已預設不計（後面有相似的出貨單）</span>':''}</div>
+        <div style="color:var(--text2);flex:1;">${s.date}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複，已預設不計（後面有相似的出貨單）</span>':''}</div>
         <div style="font-weight:600;">
           $${fmt(s.total)}
           ${retTotal>0?`<span style="color:var(--red);margin-left:4px;">-$${fmt(retTotal)}</span><span style="color:var(--accent);margin-left:4px;">=$${fmt(shipActual)}</span>`:''}
