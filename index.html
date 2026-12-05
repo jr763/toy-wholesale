@@ -4931,7 +4931,7 @@ function toggleAccTrial(k){const t=_accTrial[k]=_accTrial[k]||{open:false,sel:{}
 function toggleTrialShip(k,id){const t=_accTrial[k]=_accTrial[k]||{open:true,sel:{}};if(t.sel[id])delete t.sel[id];else t.sel[id]=true;renderAccounting();}
 function trialSelectAll(k,ids,on){const t=_accTrial[k]=_accTrial[k]||{open:true,sel:{}};t.sel={};if(on)ids.forEach(i=>t.sel[i]=true);renderAccounting();}
 function accTrialPanel(k,d,cashDiscount){
-  const t=_accTrial[k];if(!t||!t.open)return '';
+  const t=_accTrial[k]=_accTrial[k]||{open:true,sel:{}};
   const ships=d.shipments;
   let sub=0,n=0;
   const rows=ships.map(s=>{
@@ -4948,18 +4948,17 @@ function accTrialPanel(k,d,cashDiscount){
   const b=calcInvoiceBreakdown(amount);
   const ids=JSON.stringify(ships.map(s=>s.id)).replace(/"/g,'&quot;');
   return `<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-      <div style="font-size:13px;font-weight:700;">🧮 試算：勾選要開發票的出貨單 <span style="font-weight:400;font-size:11px;color:var(--text3);">（只是算數字，不會鎖定、不影響結帳）</span></div>
-      <div style="display:flex;gap:5px;"><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},true)">全選</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},false)">清除</button></div>
-    </div>
-    ${rows||'<div style="font-size:12px;color:var(--text3);">無出貨單</div>'}
-    <div style="background:var(--surface2);border-radius:10px;padding:12px 14px;margin-top:8px;font-size:14px;line-height:1.9;">
-      <div style="display:flex;justify-content:space-between;"><span style="color:var(--text2);">已選 ${n} 張，小計</span><strong>$${fmt(sub)}</strong></div>
+    <div style="background:var(--surface2);border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.9;">
+      <div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:var(--text2);">已選 ${n} 張，小計</span><strong>$${fmt(sub)}</strong></div>
       ${cashDiscount?`<div style="display:flex;justify-content:space-between;"><span style="color:var(--text2);">現金折扣 ${cashDiscount}%</span><strong style="color:var(--red);">-$${fmt(disc)}</strong></div>`:''}
-      <div style="display:flex;justify-content:space-between;border-top:1px dashed var(--border);margin-top:4px;padding-top:4px;font-size:16px;"><span>要開的發票（含稅）</span><strong style="color:var(--accent);">$${fmt(amount)}</strong></div>
+      <div style="display:flex;justify-content:space-between;border-top:1px dashed var(--border);margin-top:4px;padding-top:4px;font-size:17px;"><span>要開的發票（含稅）</span><strong style="color:var(--accent);">$${fmt(amount)}</strong></div>
       <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text2);"><span>銷售額（未稅）$${fmt(b.untaxed)}</span><span>營業稅 $${fmt(b.tax)}</span></div>
     </div>
-    <div style="text-align:right;margin-top:6px;"><button class="btn btn-sm btn-secondary" onclick="openInvoiceHelper('${d.cust.id}',${amount})">🧾 看發票欄位（抬頭／統編）</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 2px;">
+      <div style="font-size:12px;color:var(--text3);">勾選要開發票的出貨單（只是算數字，不鎖定、不影響結帳）</div>
+      <div style="display:flex;gap:5px;"><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},true)">全選</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},false)">清除</button><button class="btn btn-xs btn-secondary" onclick="openInvoiceHelper('${d.cust.id}',${amount})">🧾 發票欄位</button></div>
+    </div>
+    ${rows||'<div style="font-size:12px;color:var(--text3);">無出貨單</div>'}
   </div>`;
 }
 function renderAccounting(){
@@ -5047,7 +5046,6 @@ function renderAccounting(){
           <span style="font-size:12px;font-weight:700;color:${statusColor};">${statusLabel}</span>
           <div style="display:flex;gap:5px;">
             <button class="btn btn-sm btn-secondary" onclick="toggleAccDetail('${custKey}')">📋</button>
-            <button class="btn btn-sm ${(_accTrial[custKey]||{}).open?'btn-primary':'btn-secondary'}" onclick="toggleAccTrial('${custKey}')">🧮 試算</button>
             ${!bill
               ? `<button class="btn btn-sm btn-green" onclick="checkoutAccounting('${d.cust.id}','${year}','${month||'all'}',${actualReceivable})">結帳</button>`
               : `<button class="btn btn-sm btn-secondary" onclick="cancelCheckout('${d.cust.id}','${year}','${month||'all'}')">取消結帳</button>
