@@ -4682,10 +4682,6 @@ function addReturnToShipment(){
   const qty=parseInt(G('ret-qty')?.value)||1;
   if(!(price>=0)||G('ret-item').value===''){toastAlert('請輸入退貨售價','warn');return;}
   if(qty<=0){toastAlert('請輸入數量','warn');return;}
-  // 這個售價如果在出貨單裡有，就檢查不要退超過出貨數量；沒有的話照輸入的記
-  const shipped=_editShipItems.filter(i=>i.price===price).reduce((n,i)=>n+i.qty,0);
-  const already=_editShipReturnItems.filter(r=>r.price===price).reduce((n,r)=>n+r.qty,0);
-  if(shipped>0&&already+qty>shipped){toastAlert('退貨數量超過出貨數量（已退'+already+'，出貨'+shipped+'）','warn');return;}
   // 只記價錢與數量：不連商品、不進退貨頁、不動庫存
   _editShipReturnItems.push({price,qty,priceOnly:true});
   G('ret-item').value='';if(G('ret-qty'))G('ret-qty').value='1';
