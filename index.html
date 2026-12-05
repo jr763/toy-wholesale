@@ -775,6 +775,14 @@ body.dg-active{cursor:grabbing;}
       <!-- 原始出貨（唯讀） -->
       <div style="font-size:13px;font-weight:700;margin-bottom:6px;">📦 原始出貨</div>
       <div id="edit-ship-original"></div>
+      <div style="display:flex;gap:7px;margin-top:6px;flex-wrap:wrap;align-items:flex-end;">
+        <div class="form-group" style="flex:1 1 120px;"><label style="font-size:12px;">追加出貨・售價</label>
+          <input id="add-ship-price" type="number" min="0" step="any" inputmode="decimal" placeholder="輸入售價" style="width:100%;" onkeydown="if(event.key==='Enter'){event.preventDefault();addItemToShipment();}"></div>
+        <div class="form-group" style="flex:0 0 70px;"><label style="font-size:12px;">數量</label>
+          <input id="add-ship-qty" type="number" min="1" value="1" style="width:100%;" onkeydown="if(event.key==='Enter'){event.preventDefault();addItemToShipment();}"></div>
+        <button class="btn btn-sm btn-secondary" onclick="addItemToShipment()" style="align-self:flex-end;">＋ 追加</button>
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin-top:4px;">臨時多加的東西，只記價錢和數量，會加進出貨合計；不連商品、不動庫存。</div>
 
       <!-- 退貨區塊 -->
       <div style="margin-top:14px;border-top:2px dashed var(--border);padding-top:12px;">
@@ -4606,6 +4614,7 @@ function openEditShipmentModal(shipId){
   _editShipReturnItems=(s.returnItems||[]).map(i=>({...i}));
   G('edit-ship-title').textContent=`編輯出貨單 - ${c?c.name:'未知客戶'} ${s.date}`;
   if(G('ret-qty'))G('ret-qty').value='1';
+  if(G('add-ship-price'))G('add-ship-price').value='';if(G('add-ship-qty'))G('add-ship-qty').value='1';
   fillShipReturnSelect();
   renderEditShipOriginal();
   renderEditShipReturns();
@@ -4629,7 +4638,22 @@ function renderEditShipOriginal(){
       <td>$${fmt(Math.round(uf(Number(price))*qty*10)/10)}</td>
     </tr>`).join('')}</tbody>
   </table></div>
+  ${_editShipItems.some(i=>i.added)?`<div style="font-size:12px;color:var(--text2);padding:4px 10px;">追加：${_editShipItems.map((i,k)=>i.added?`<span style="display:inline-flex;align-items:center;gap:4px;margin:2px 6px 2px 0;padding:2px 8px;border:1px solid var(--border);border-radius:12px;">售價 ${fmt(i.price)} × ${i.qty}<button class="btn btn-xs btn-danger" onclick="removeAddedShipItem(${k})">✕</button></span>`:'').join('')}</div>`:''}
   <div style="text-align:right;padding:6px 10px;font-size:13px;font-weight:700;">出貨合計：$${fmt(total)}</div>`;
+}
+function addItemToShipment(){
+  const price=parseFloat(G('add-ship-price')?.value);
+  const qty=parseInt(G('add-ship-qty')?.value)||0;
+  if(G('add-ship-price').value===''||!(price>=0)){toastAlert('請輸入售價','warn');return;}
+  if(qty<=0){toastAlert('請輸入數量','warn');return;}
+  _editShipItems.push({price,qty,priceOnly:true,added:true});
+  G('add-ship-price').value='';G('add-ship-qty').value='1';
+  renderEditShipOriginal();renderEditShipTotal();G('add-ship-price').focus();
+}
+function removeAddedShipItem(k){
+  if(!_editShipItems[k]||!_editShipItems[k].added)return;
+  _editShipItems.splice(k,1);
+  renderEditShipOriginal();renderEditShipTotal();
 }
 
 function fillShipReturnSelect(){const el=G('ret-item');if(el)el.value='';}
@@ -4737,6 +4761,7 @@ async function saveEditShipment(){
   });
 
   const si=db.shipments.findIndex(x=>x.id===_editShipId);
+  if(si>=0&&_editShipItems.some(i=>i.added)||(si>=0&&(db.shipments[si].items||[]).some(i=>i.added)))db.shipments[si].items=_editShipItems.map(i=>({...i}));
   if(si>=0)db.shipments[si].returnItems=_editShipReturnItems.map(i=>({...i}));
 
   await saveMultiple(['shipments','products','returns','meta']);
