@@ -782,7 +782,7 @@ body.dg-active{cursor:grabbing;}
         <div id="edit-ship-returns"></div>
         <div style="display:flex;gap:7px;margin-top:8px;flex-wrap:wrap;align-items:flex-end;">
           <div class="form-group" style="flex:1 1 200px;">
-            <label style="font-size:12px;">退貨商品（出貨單內）</label>
+            <label style="font-size:12px;">退貨單價</label>
             <select id="ret-item" style="width:100%;"></select>
           </div>
           <div class="form-group" style="flex:0 0 70px;">
@@ -801,7 +801,7 @@ body.dg-active{cursor:grabbing;}
           </div>
           <button class="btn btn-sm btn-secondary" onclick="addReturnToShipment()" style="align-self:flex-end;">＋ 加入退貨</button>
         </div>
-        <div style="font-size:11px;color:var(--text3);margin-top:6px;">加入後會扣除這張出貨單的應收金額（照單價×數量），並同步記到「退貨」頁，原因記為「其他」、數量加回庫存。</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:6px;">只記價錢和數量：會扣除這張出貨單的應收金額（單價×數量），不連商品、不記到「退貨」頁、不動庫存。</div>
       </div>
 
       <!-- 金額總計 -->
@@ -4633,11 +4633,11 @@ function renderEditShipOriginal(){
 
 function fillShipReturnSelect(){
   const el=G('ret-item');if(!el)return;
-  // 同商品同售價合併成一個選項
-  const seen={};
-  _editShipItems.forEach(i=>{const k=i.productId+'|'+i.price;if(!seen[k])seen[k]={productId:i.productId,name:i.name,price:i.price,qty:0};seen[k].qty+=i.qty;});
-  const opts=Object.values(seen);
-  el.innerHTML=opts.map((o,idx)=>`<option value="${idx}">${o.name}（$${fmt(o.price)}，出貨${o.qty}）</option>`).join('');
+  // 只記價錢＋數量：依這張出貨單的售價分組，顯示該價位的單價
+  const g={};_editShipItems.forEach(i=>{g[i.price]=(g[i.price]||0)+i.qty;});
+  const uf=shipUnitFn(_editShipCust);
+  const opts=Object.keys(g).map(Number).sort((a,b)=>a-b).map(pr=>({price:pr,qty:g[pr]}));
+  el.innerHTML=opts.map((o,idx)=>`<option value="${idx}">單價 $${fmt(uf(o.price))}（售價 ${fmt(o.price)}・出貨 ${o.qty}）</option>`).join('');
   el._opts=opts;
 }
 
@@ -4648,9 +4648,9 @@ function renderEditShipReturns(){
     return;
   }
   el.innerHTML=`<div class="table-wrap"><table>
-    <thead><tr><th>商品</th><th>單價</th><th>數量</th><th>小計</th><th></th></tr></thead>
+    <thead><tr><th>售價</th><th>單價</th><th>數量</th><th>小計</th><th></th></tr></thead>
     <tbody>${_editShipReturnItems.map((item,idx)=>`<tr>
-      <td>${item.name||'（只記金額）'}${item.reason?`<div style="font-size:11px;color:var(--text3);">${item.reason}・${item.disposition||''}</div>`:''}</td>
+      <td>${item.name||('售價 '+fmt(item.price))}${item.reason&&!item.priceOnly?`<div style="font-size:11px;color:var(--text3);">${item.reason}・${item.disposition||''}</div>`:''}</td>
       <td style="font-weight:700;">$${fmt(shipUnitFn(_editShipCust)(item.price))}</td>
       <td>${item.qty}</td>
       <td style="color:var(--red);">-$${fmt(Math.round(shipUnitFn(_editShipCust)(item.price)*item.qty*10)/10)}</td>
@@ -4663,11 +4663,12 @@ function addReturnToShipment(){
   const sel=G('ret-item');
   const opt=sel&&sel._opts?sel._opts[parseInt(sel.value)]:null;
   const qty=parseInt(G('ret-qty')?.value)||1;
-  if(!opt){toastAlert('請選擇退貨商品','warn');return;}
+  if(!opt){toastAlert('請選擇退貨單價','warn');return;}
   if(qty<=0){toastAlert('請輸入數量','warn');return;}
-  const already=_editShipReturnItems.filter(r=>r.productId===opt.productId&&r.price===opt.price).reduce((n,r)=>n+r.qty,0);
+  const already=_editShipReturnItems.filter(r=>r.price===opt.price).reduce((n,r)=>n+r.qty,0);
   if(already+qty>opt.qty){toastAlert('退貨數量超過出貨數量（已退'+already+'，出貨'+opt.qty+'）','warn');return;}
-  _editShipReturnItems.push({price:opt.price,qty,productId:opt.productId,name:opt.name,reason:G('ret-reason').value,disposition:G('ret-disp').value});
+  // 只記價錢與數量：不連商品、不進退貨頁、不動庫存
+  _editShipReturnItems.push({price:opt.price,qty,priceOnly:true});
   if(G('ret-qty'))G('ret-qty').value='1';
   renderEditShipReturns();
   renderEditShipTotal();
@@ -4718,8 +4719,8 @@ async function saveEditShipment(){
   });
 
   // 舊資料（只記售價、沒連商品）被移除 → 照舊邏輯依售價扣回庫存
-  const keptLegacy={};_editShipReturnItems.filter(r=>!r.retId&&!r.productId).forEach(r=>{keptLegacy[r.price]=(keptLegacy[r.price]||0)+r.qty;});
-  const oldLegacy={};oldRet.filter(r=>!r.retId&&!r.productId).forEach(r=>{oldLegacy[r.price]=(oldLegacy[r.price]||0)+r.qty;});
+  const keptLegacy={};_editShipReturnItems.filter(r=>!r.retId&&!r.productId&&!r.priceOnly).forEach(r=>{keptLegacy[r.price]=(keptLegacy[r.price]||0)+r.qty;});
+  const oldLegacy={};oldRet.filter(r=>!r.retId&&!r.productId&&!r.priceOnly).forEach(r=>{oldLegacy[r.price]=(oldLegacy[r.price]||0)+r.qty;});
   Object.entries(oldLegacy).forEach(([price,oldQty])=>{
     let remaining=oldQty-(keptLegacy[price]||0);
     _editShipItems.filter(i=>i.price===Number(price)).forEach(i=>{
@@ -4748,7 +4749,7 @@ async function saveEditShipment(){
   renderShipments();
   renderProducts();
   renderReturns();
-  toastAlert('已儲存，退貨已同步到退貨頁，庫存已調整','success');
+  toastAlert('已儲存','success');
 }
 // ── END 編輯出貨單 ────────────────────────────
 
