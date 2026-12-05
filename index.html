@@ -1544,10 +1544,11 @@ function renderAll(){
   renderDashboard();renderProducts();renderCustomers();renderOrders();renderShipments();renderReturns();renderRestock();
   updateRestockBadge();
 }
-// 訂單/出貨單/退貨單會持續累積，只先載入最近1個月的，舊資料要用「載入更早資料」按鈕才會抓（見 loadOlderData）
+// 訂單/出貨單/退貨單會持續累積，預設載入最近 6 個月的，更早的資料要用「載入更早資料」按鈕才會抓（見 loadOlderData）
+// （雲端資料都還在，沒有刪除；這裡只是決定一打開系統先載入多久以前的）
 function _oneMonthAgoStr(){
   const d=new Date();
-  d.setMonth(d.getMonth()-1);
+  d.setMonth(d.getMonth()-6);
   return d.toISOString().slice(0,10);
 }
 let _dateFilterCutoff=_oneMonthAgoStr();
@@ -1556,7 +1557,7 @@ async function loadData(btn=false){
   setSyncStatus('loading','載入中…');
   try{
     const collSections=['products','customers']; // 這兩類資料量穩定，不用限制時間範圍
-    const dateSections=['orders','shipments','returns']; // 這幾類會持續累積，先只載入最近1個月
+    const dateSections=['orders','shipments','returns']; // 這幾類會持續累積，先只載入最近 6 個月
     const [collSnaps,dateSnaps,metaSnap]=await Promise.all([
       Promise.all(collSections.map(s=>fsdb.collection(s).get({source:'server'}))),
       Promise.all(dateSections.map(s=>fsdb.collection(s).where('date','>=',_dateFilterCutoff).get({source:'server'}))),
@@ -2279,7 +2280,7 @@ _loadingTimeoutId=setTimeout(()=>{
   }
 },10000);
 // 分區監聽：現在改成監聽「整個子集合」，只處理真的有變動的那幾筆（新增/修改/刪除），不是整包重收
-// orders/shipments/returns 這幾類跟 loadData() 一樣，只監聽最近1個月內的，避免長期累積後監聽器要處理的資料量越來越大
+// orders/shipments/returns 這幾類跟 loadData() 一樣，只監聽最近 6 個月內的，避免長期累積後監聽器要處理的資料量越來越大
 const _dateFilteredKeys=['orders','shipments','returns'];
 _sectionKeys.forEach(key=>{
   const query=_dateFilteredKeys.includes(key)?fsdb.collection(key).where('date','>=',_dateFilterCutoff):fsdb.collection(key);
@@ -3036,7 +3037,7 @@ async function getLastPrice(productId, customerId){
   // First check customer's custom price
   const cust=db.customers.find(x=>x.id===customerId);
   if(cust?.customPrices?.[productId]) return cust.customPrices[productId];
-  // Then find last order price for this customer（先查最近1個月，找不到再等完整歷史抓完、查完整歷史）
+  // Then find last order price for this customer（先查最近 6 個月，找不到再等完整歷史抓完、查完整歷史）
   const searchIn=(arr)=>{
     const custOrders=[...arr].filter(o=>o.customerId===customerId).sort((a,b)=>b.date.localeCompare(a.date));
     for(const o of custOrders){
@@ -3047,7 +3048,7 @@ async function getLastPrice(productId, customerId){
   };
   let found=searchIn(db.orders);
   if(found)return found;
-  await ensureAnalyticsDataLoaded(); // 最近1個月查不到，真的等完整歷史資料抓完，不用猜有沒有抓完
+  await ensureAnalyticsDataLoaded(); // 最近 6 個月查不到，真的等完整歷史資料抓完，不用猜有沒有抓完
   found=searchIn(_analyticsOrders);
   if(found)return found;
   // Fallback: any order with this product（同樣先查最近的，再查完整歷史）
@@ -5315,7 +5316,7 @@ function printBarcodePrintList(){
 // ── END 條碼列印頁面 ──────────────────────────
 
 // ── 銷售分析 ──────────────────────────────────
-// 銷售分析需要完整歷史資料（其他頁面只載最近1個月），用獨立的變數存，
+// 銷售分析需要完整歷史資料（其他頁面只載最近 6 個月），用獨立的變數存，
 // 不合併進 db.orders/db.shipments，避免看過分析頁之後，訂單/出貨單列表也跟著變成顯示全部歷史資料
 let _analyticsDataLoaded=false;
 let _analyticsOrders=[];
