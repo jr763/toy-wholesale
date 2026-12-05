@@ -1568,7 +1568,7 @@ async function loadData(btn=false){
     const dateSections=['orders','shipments','returns']; // 這幾類會持續累積，先只載入最近 6 個月
     const [collSnaps,dateSnaps,metaSnap]=await Promise.all([
       Promise.all(collSections.map(s=>fsdb.collection(s).get({source:'server'}))),
-      Promise.all(dateSections.map(s=>fsdb.collection(s).where('date','>=',_dateFilterCutoff).get({source:'server'}))),
+      Promise.all(dateSections.map(s=>(s==='shipments'?fsdb.collection(s):fsdb.collection(s).where('date','>=',_dateFilterCutoff)).get({source:'server'}))), // 出貨單：結帳前都要看得到，所以不限日期全部載入
       fsdb.collection('sections').doc('meta').get({source:'server'})
     ]);
     collSnaps.forEach((snap,i)=>{
@@ -2289,7 +2289,7 @@ _loadingTimeoutId=setTimeout(()=>{
 },10000);
 // 分區監聽：現在改成監聽「整個子集合」，只處理真的有變動的那幾筆（新增/修改/刪除），不是整包重收
 // orders/shipments/returns 這幾類跟 loadData() 一樣，只監聽最近 6 個月內的，避免長期累積後監聽器要處理的資料量越來越大
-const _dateFilteredKeys=['orders','shipments','returns'];
+const _dateFilteredKeys=['orders','returns']; // 出貨單不限日期（結帳前都要看得到），見 shipArchived
 _sectionKeys.forEach(key=>{
   const query=_dateFilteredKeys.includes(key)?fsdb.collection(key).where('date','>=',_dateFilterCutoff):fsdb.collection(key);
   query.onSnapshot({includeMetadataChanges:true},snap=>{
@@ -4283,6 +4283,7 @@ function renderShipments(){
   const filterStart=G('ship-filter-start')?.value||'';
   const filterEnd=G('ship-filter-end')?.value||'';
   let rows=[...db.shipments].reverse().filter(s=>{
+    if(shipArchived(s))return false;
     const o=db.orders.find(x=>x.id===s.orderId);
     const cust=o?db.customers.find(x=>x.id===o.customerId):null;
     if(filterCust&&cust?.id!==filterCust)return false;
@@ -4774,6 +4775,24 @@ async function saveEditShipment(){
 // ── END 編輯出貨單 ────────────────────────────
 
 // ── 算帳 ──────────────────────────────────────
+// ── 出貨單保留規則：結帳前一律看得到；結帳並確認收齊款項後，只顯示 3 個月（超過的先隱藏，雲端資料仍在）──
+function shipSettledDate(s){
+  const o=db.orders.find(x=>x.id===s.orderId);if(!o||!s.date)return null;
+  const y=s.date.slice(0,4),m=s.date.slice(5,7);
+  for(const mk of [m,'all']){
+    const key=o.customerId+'_'+y+'_'+mk;
+    const bill=(db.accountingBills||{})[key];if(!bill)continue;
+    const recs=(db.payments||{})[key]||[];
+    const paid=recs.reduce((a,p)=>a+p.amount,0);
+    if(recs.length&&paid>=bill.amount)return recs.map(p=>p.date||'').sort().pop();
+  }
+  return null;
+}
+function shipArchived(s){
+  const d=shipSettledDate(s);if(!d)return false;
+  const c=new Date();c.setMonth(c.getMonth()-3);
+  return d<c.toISOString().slice(0,10);
+}
 // ── 出貨單金額：數量 × 單價（客戶進價，跟列印出貨單同一套規則；每個售價分組各自四捨五入到 0.1）──
 function shipUnitFn(cust){return gpMakeDisc(cust);}
 function shipAmountByUnit(items,cust){
@@ -4830,6 +4849,7 @@ function calcAccountingData(year, month, custId){
   // 取出貨單
   const ships=db.shipments.filter(s=>{
     if(!s.date)return false;
+    if(shipArchived(s))return false;
     if(year&&!s.date.startsWith(year))return false;
     if(month&&s.date.slice(5,7)!==month)return false;
     if(custId){
