@@ -555,7 +555,7 @@ body.dg-active{cursor:grabbing;}
 
 <!-- SHIPMENTS 出貨單 -->
 <div id="tab-shipments" class="page">
-  <div class="page-header"><div><h2>出貨單</h2></div><div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-primary btn-sm" onclick="openNoShipReturn()">＋ 無出貨單退貨</button><button class="btn btn-secondary btn-sm" onclick="cleanupDuplicateShipments()">🔍 檢查重複出貨單</button><button class="btn btn-primary btn-sm" onclick="printVisibleShipments()">🖨️ 一鍵列印（目前清單）</button></div></div>
+  <div class="page-header"><div><h2>出貨單</h2></div><div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-primary btn-sm" onclick="openHandShipment()">＋ 手寫出貨單</button><button class="btn btn-primary btn-sm" onclick="openNoShipReturn()">＋ 無出貨單退貨</button><button class="btn btn-secondary btn-sm" onclick="cleanupDuplicateShipments()">🔍 檢查重複出貨單</button><button class="btn btn-primary btn-sm" onclick="printVisibleShipments()">🖨️ 一鍵列印（目前清單）</button></div></div>
   <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
     <div style="flex:1;min-width:130px;position:relative;">
       <input id="ship-filter-cust-input" placeholder="搜尋客戶名稱…" oninput="onShipCustSearch()" autocomplete="off" style="width:100%;">
@@ -1297,6 +1297,33 @@ body.dg-active{cursor:grabbing;}
       <div class="btn-row">
         <button class="btn btn-primary" onclick="saveNoShipReturn()">儲存</button>
         <button class="btn btn-secondary" onclick="closeModal('modal-noship')">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 手寫出貨單 -->
+<div class="modal-overlay" id="modal-hw">
+  <div class="modal" style="max-width:480px;">
+    <div class="modal-header"><h3 id="hw-title">手寫出貨單</h3><button class="modal-close" onclick="closeModal('modal-hw')">×</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group" style="position:relative;"><label>客戶 <span class="req">*</span></label><input id="hw-cust-input" placeholder="輸入客戶名稱搜尋…" oninput="onHwCustSearch()" autocomplete="off"><input type="hidden" id="hw-cust" value=""><div id="hw-cust-results" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--surface);border:1px solid var(--border);border-radius:7px;z-index:60;max-height:170px;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,.12);"></div></div>
+        <div class="form-group"><label>日期</label><input id="hw-date" type="date"></div>
+        <div class="form-group full"><label>備註（選填）</label><input id="hw-note" placeholder="例：舊貨退回、哪個商品"></div>
+      </div>
+      <div style="margin-top:12px;font-size:13px;font-weight:700;">出貨（售價 × 數量）</div>
+      <div style="display:flex;gap:7px;align-items:flex-end;margin:6px 0;">
+        <div class="form-group" style="flex:1;"><label>售價</label><input id="hw-price" type="number" inputmode="decimal" min="0" placeholder="0"></div>
+        <div class="form-group" style="flex:0 0 90px;"><label>數量</label><input id="hw-qty" type="number" inputmode="numeric" min="1" value="1"></div>
+        <button class="btn btn-green" onclick="addHwRow()" style="align-self:flex-end;">＋</button>
+      </div>
+      <div id="hw-rows"></div>
+      <div id="hw-total" style="margin-top:8px;font-size:14px;"></div>
+      <div style="font-size:11px;color:var(--text3);margin-top:4px;">不動庫存；會直接算進該客戶的算帳。</div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="saveHandShipment()">儲存</button>
+        <button class="btn btn-secondary" onclick="closeModal('modal-hw')">取消</button>
       </div>
     </div>
   </div>
@@ -2584,7 +2611,7 @@ function openCalDetail(date){
       if(cust) custStatusMap[cust.name]=stMap[o.status]||'抄貨中';
     });
     db.shipments.filter(s=>s.date===date).forEach(s=>{
-      const o=db.orders.find(x=>x.id===s.orderId);
+      const o=shipOrder(s);
       const cust=o?db.customers.find(x=>x.id===o.customerId):null;
       if(cust) custStatusMap[cust.name]='已出貨';
     });
@@ -4167,7 +4194,7 @@ async function openShipModal(orderId){
     const newKeys=new Set((o.items||[]).map(i=>i.productId+'|'+i.price));
     const conflicts=db.shipments.filter(sh=>{
       if(sh.orderId===orderId)return true; // 同一張單已經出過貨
-      const od=db.orders.find(x=>x.id===sh.orderId);
+      const od=shipOrder(sh);
       if(!od||od.customerId!==o.customerId||sh.date!==today())return false;
       const keys=(sh.items||[]).map(i=>i.productId+'|'+i.price);
       if(!keys.length)return false;
@@ -4311,7 +4338,7 @@ function renderShipments(){
   const filterEnd=G('ship-filter-end')?.value||'';
   let rows=[...db.shipments].reverse().filter(s=>{
     if(shipArchived(s))return false;
-    const o=db.orders.find(x=>x.id===s.orderId);
+    const o=shipOrder(s);
     const cust=o?db.customers.find(x=>x.id===o.customerId):null;
     if(filterCust&&cust?.id!==filterCust)return false;
     if(filterStart&&s.date<filterStart)return false;
@@ -4321,7 +4348,7 @@ function renderShipments(){
   window._visibleShipmentIds=rows.map(s=>s.id);
   if(!rows.length){list.innerHTML='<div class="empty-state"><div class="empty-icon">🚚</div>沒有符合的出貨單<br><span style="font-size:12px;">請從抄貨單建立出貨單</span></div>';return;}
   list.innerHTML=rows.map(s=>{
-    const o=db.orders.find(x=>x.id===s.orderId);
+    const o=shipOrder(s);
     const c=o?db.customers.find(x=>x.id===o.customerId):null;
     const total=shipAmountByUnit(s.items,c);
     return `<div class="card" style="margin-bottom:10px;">
@@ -4329,7 +4356,7 @@ function renderShipments(){
         <div>
           <div style="font-size:12px;color:var(--text3);">${s.date}</div>
           <div style="font-size:15px;font-weight:700;margin:3px 0;">${c?c.name:'未知客戶'}</div>
-          <span class="badge badge-blue">已出貨</span>${(s.returnItems&&s.returnItems.length)?`<span class="badge badge-orange" style="margin-left:6px;">含退貨</span>`:''} ${s.note?`<span style="font-size:12px;color:var(--text3);margin-left:6px;">${s.note}</span>`:''}
+          <span class="badge badge-blue">${s.handwritten?'手寫':'已出貨'}</span>${(s.returnItems&&s.returnItems.length)?`<span class="badge badge-orange" style="margin-left:6px;">含退貨</span>`:''} ${s.note?`<span style="font-size:12px;color:var(--text3);margin-left:6px;">${s.note}</span>`:''}
         </div>
         <div style="display:flex;gap:5px;flex-wrap:wrap;">
           <button class="btn btn-sm btn-secondary" onclick="openEditShipmentModal('${s.id}')">✏️ 編輯</button>
@@ -4346,6 +4373,52 @@ let retItems=[];
 let _rSelPid=null;
 let editReturnId=null;
 function onReasonChange(){}
+
+// ── 手寫出貨單：不用商品，只記 售價×數量；跟一般出貨單一樣進算帳 ──
+function shipOrder(s){
+  if(!s)return null;
+  const o=db.orders.find(x=>x.id===s.orderId);if(o)return o;
+  if(s.handwritten&&s.customerId)return {id:'',customerId:s.customerId,date:s.date,items:[],status:'shipped'};
+  return null;
+}
+let _hwRows=[],_hwEditId=null;
+function openHandShipment(){
+  _hwRows=[];
+  G('hw-cust').value='';G('hw-cust-input').value='';G('hw-cust-results').style.display='none';
+  G('hw-date').value=today();G('hw-note').value='';G('hw-price').value='';G('hw-qty').value=1;
+  renderHwRows();openModal('modal-hw');
+}
+function onHwCustSearch(){
+  const q=G('hw-cust-input').value.trim().toLowerCase();G('hw-cust').value='';
+  const box=G('hw-cust-results');
+  if(!q){box.style.display='none';renderHwRows();return;}
+  const list=db.customers.filter(c=>(c.name||'').toLowerCase().includes(q)).slice(0,30);
+  box.innerHTML=list.length?list.map(c=>`<div style="padding:9px 11px;cursor:pointer;font-size:14px;border-bottom:1px solid var(--border);" onclick="pickHwCust('${c.id}')">${c.name}</div>`).join(''):'<div style="padding:9px 11px;font-size:13px;color:var(--text3);">找不到客戶</div>';
+  box.style.display='block';renderHwRows();
+}
+function pickHwCust(id){
+  const c=db.customers.find(x=>x.id===id);if(!c)return;
+  G('hw-cust').value=id;G('hw-cust-input').value=c.name;G('hw-cust-results').style.display='none';renderHwRows();
+}
+function addHwRow(){
+  const price=parseFloat(G('hw-price').value),qty=parseInt(G('hw-qty').value);
+  if(G('hw-price').value===''||!(price>=0)||!(qty>0)){toastAlert('請輸入售價和數量','warn');return;}
+  _hwRows.push({price,qty});G('hw-price').value='';G('hw-qty').value=1;renderHwRows();G('hw-price').focus();
+}
+function renderHwRows(){
+  G('hw-rows').innerHTML=_hwRows.map((r,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px;"><span>$${fmt(r.price)} × ${r.qty}</span><button class="btn btn-xs btn-secondary" onclick="_hwRows.splice(${i},1);renderHwRows()">✕</button></div>`).join('');
+  const cust=db.customers.find(c=>c.id===G('hw-cust').value);
+  const sum=_hwRows.reduce((s,r)=>s+r.price*r.qty,0);
+  G('hw-total').innerHTML=_hwRows.length?`售價合計 $${fmt(sum)}${cust?`　｜　出貨金額（單價）<strong style="color:var(--accent);">$${fmt(shipAmountByUnit(_hwRows,cust))}</strong>`:''}`:'';
+}
+async function saveHandShipment(){
+  const cid=G('hw-cust').value;
+  if(!cid){toastAlert('請搜尋並選擇客戶','warn');return;}
+  if(!_hwRows.length){toastAlert('請至少加一筆','warn');return;}
+  db.shipments.push({id:uid(),handwritten:true,customerId:cid,date:G('hw-date').value||today(),note:G('hw-note').value.trim()||'手寫出貨單',items:_hwRows.map(r=>({price:r.price,qty:r.qty,name:'手寫',priceOnly:true}))});
+  closeModal('modal-hw');renderShipments();
+  await saveShipments();toastAlert('已儲存手寫出貨單','success');
+}
 // ── 無出貨單退貨：只記 售價×數量，不動庫存；算帳時當成該客戶的扣款 ──
 let _nsRows=[],_nsEditId=null;
 function openNoShipReturn(editId){
@@ -4430,9 +4503,9 @@ function openReturnModal(editId){
 function fillReturnShipOptions(selId){
   const el=G('r-ship');if(!el)return;
   const cid=G('r-cust')?.value;
-  const ships=cid?db.shipments.filter(sh=>{const od=db.orders.find(x=>x.id===sh.orderId);return od&&od.customerId===cid;}).sort((a,b)=>(b.date||'').localeCompare(a.date||'')):[];
+  const ships=cid?db.shipments.filter(sh=>{const od=shipOrder(sh);return od&&od.customerId===cid;}).sort((a,b)=>(b.date||'').localeCompare(a.date||'')):[];
   el.innerHTML='<option value="">-- 不對應（只記退貨，不扣應收）--</option>'+ships.map(sh=>{
-    const _od=db.orders.find(x=>x.id===sh.orderId);const total=shipAmountByUnit(sh.items,_od?db.customers.find(x=>x.id===_od.customerId):null);
+    const _od=shipOrder(sh);const total=shipAmountByUnit(sh.items,_od?db.customers.find(x=>x.id===_od.customerId):null);
     return `<option value="${sh.id}">${sh.date||''}　出貨 $${fmt(total)}</option>`;
   }).join('');
   if(selId)el.value=selId;
@@ -4697,7 +4770,7 @@ let _editShipReturnItems=[];
 
 function openEditShipmentModal(shipId){
   const s=db.shipments.find(x=>x.id===shipId);if(!s)return;
-  const o=db.orders.find(x=>x.id===s.orderId);
+  const o=shipOrder(s);
   const c=o?db.customers.find(x=>x.id===o.customerId):null;
   _editShipId=shipId;_editShipCust=c;
   _editShipItems=(s.items||[]).map(i=>({...i}));
@@ -4804,7 +4877,7 @@ function renderEditShipTotal(){
 async function saveEditShipment(){
   const s=db.shipments.find(x=>x.id===_editShipId);if(!s)return;
   const oldRet=s.returnItems||[];
-  const o=db.orders.find(x=>x.id===s.orderId);
+  const o=shipOrder(s);
   const custId=o?o.customerId:'';
   const addStock=(pid,n)=>{const pi=db.products.findIndex(x=>x.id===pid);if(pi>=0)db.products[pi].currentStock=Math.max(0,(db.products[pi].currentStock||0)+n);};
 
@@ -4862,7 +4935,7 @@ async function saveEditShipment(){
 // ── 算帳 ──────────────────────────────────────
 // ── 出貨單保留規則：結帳前一律看得到；結帳並確認收齊款項後，只顯示 3 個月（超過的先隱藏，雲端資料仍在）──
 function shipSettledDate(s){
-  const o=db.orders.find(x=>x.id===s.orderId);const _cid=o?o.customerId:s.customerId;if(!_cid||!s.date)return null;
+  const o=shipOrder(s);const _cid=o?o.customerId:s.customerId;if(!_cid||!s.date)return null;
   const y=s.date.slice(0,4),m=s.date.slice(5,7);
   for(const mk of [m,'all']){
     const key=_cid+'_'+y+'_'+mk;
@@ -4938,7 +5011,7 @@ function calcAccountingData(year, month, custId){
     if(year&&!s.date.startsWith(year))return false;
     if(month&&s.date.slice(5,7)!==month)return false;
     if(custId){
-      const o=db.orders.find(x=>x.id===s.orderId);
+      const o=shipOrder(s);
       if(!o||o.customerId!==custId)return false;
     }
     return true;
@@ -4947,7 +5020,7 @@ function calcAccountingData(year, month, custId){
   // 依客戶分組
   const custMap={};
   ships.forEach(s=>{
-    const o=db.orders.find(x=>x.id===s.orderId);
+    const o=shipOrder(s);
     const cust=o?db.customers.find(x=>x.id===o.customerId):null;
     if(!cust)return;
     const cid=cust.id;
@@ -5226,7 +5299,7 @@ async function cancelCheckout(custId, year, month){
 
 function editShipmentFromAccounting(shipId){
   const s=db.shipments.find(x=>x.id===shipId);if(!s)return;
-  const o=db.orders.find(x=>x.id===s.orderId);if(!o)return;
+  const o=shipOrder(s);if(!o)return;
   closeModal('modal-payment');
   openShipModal(o.id);
 }
@@ -6705,7 +6778,7 @@ function openBCPrint(orderId){
   openModal('modal-barcode');
 }
 function buildShipmentHTML(s){
-  const o=db.orders.find(x=>x.id===s.orderId);
+  const o=shipOrder(s);
   const cust=o?db.customers.find(x=>x.id===o.customerId):null;
   const fmt=cust?.invoiceFormat||'A';
   if(fmt==='B') return buildFormatB(s,cust,o);
@@ -7182,7 +7255,7 @@ function getPriceBarcode(price,prefix){
 function exportShipmentCSV(){
   // Let user pick which shipment to export
   const rows=db.shipments.map((s,i)=>{
-    const o=db.orders.find(x=>x.id===s.orderId);
+    const o=shipOrder(s);
     const cust=o?db.customers.find(x=>x.id===o.customerId):null;
     return {idx:i,id:s.id,label:(cust?cust.name:'未知')+' '+s.date};
   });
@@ -7204,7 +7277,7 @@ function exportShipmentCSV(){
 
 function doExportCSV(shipId){
   const s=db.shipments.find(x=>x.id===shipId);if(!s)return;
-  const o=db.orders.find(x=>x.id===s.orderId);
+  const o=shipOrder(s);
   const cust=o?db.customers.find(x=>x.id===o.customerId):null;
   const disc=cust?.discount||0;
   const rule=cust?.pricingRule;
@@ -7318,7 +7391,7 @@ function renderCustStatus(){
   });
   // Shipments on selected date
   db.shipments.filter(s=>s.date===selDate).forEach(s=>{
-    const o=db.orders.find(x=>x.id===s.orderId);
+    const o=shipOrder(s);
     const cust=o?db.customers.find(x=>x.id===o.customerId):null;
     if(cust)custStatusMap[cust.name]={status:'已出貨',date:selDate};
   });
