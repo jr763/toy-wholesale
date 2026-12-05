@@ -555,7 +555,7 @@ body.dg-active{cursor:grabbing;}
 
 <!-- SHIPMENTS 出貨單 -->
 <div id="tab-shipments" class="page">
-  <div class="page-header"><div><h2>出貨單</h2></div><div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-secondary btn-sm" onclick="cleanupDuplicateShipments()">🔍 檢查重複出貨單</button><button class="btn btn-primary btn-sm" onclick="printVisibleShipments()">🖨️ 一鍵列印（目前清單）</button></div></div>
+  <div class="page-header"><div><h2>出貨單</h2></div><div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-primary btn-sm" onclick="openNoShipReturn()">＋ 無出貨單退貨</button><button class="btn btn-secondary btn-sm" onclick="cleanupDuplicateShipments()">🔍 檢查重複出貨單</button><button class="btn btn-primary btn-sm" onclick="printVisibleShipments()">🖨️ 一鍵列印（目前清單）</button></div></div>
   <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
     <div style="flex:1;min-width:130px;position:relative;">
       <input id="ship-filter-cust-input" placeholder="搜尋客戶名稱…" oninput="onShipCustSearch()" autocomplete="off" style="width:100%;">
@@ -573,7 +573,7 @@ body.dg-active{cursor:grabbing;}
 <div id="tab-returns" class="page">
   <div class="page-header">
     <div><h2>退貨管理</h2></div>
-    <div style="display:flex;gap:7px;flex-wrap:wrap;"><button class="btn btn-secondary" onclick="openNoShipReturn()">＋ 無出貨單退貨</button><button class="btn btn-primary" onclick="openReturnModal()">＋ 新增退貨</button></div>
+    <button class="btn btn-primary" onclick="openReturnModal()">＋ 新增退貨</button>
   </div>
   <div style="margin-bottom:12px;"><input id="return-search" placeholder="依商品名稱篩選…" oninput="renderReturns()" style="max-width:300px;"></div>
   <div id="returns-list"></div>
@@ -1281,7 +1281,7 @@ body.dg-active{cursor:grabbing;}
     <div class="modal-header"><h3 id="ns-title">無出貨單退貨</h3><button class="modal-close" onclick="closeModal('modal-noship')">×</button></div>
     <div class="modal-body">
       <div class="form-grid">
-        <div class="form-group"><label>客戶 <span class="req">*</span></label><select id="ns-cust"></select></div>
+        <div class="form-group" style="position:relative;"><label>客戶 <span class="req">*</span></label><input id="ns-cust-input" placeholder="輸入客戶名稱搜尋…" oninput="onNsCustSearch()" autocomplete="off"><input type="hidden" id="ns-cust" value=""><div id="ns-cust-results" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--surface);border:1px solid var(--border);border-radius:7px;z-index:60;max-height:170px;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,.12);"></div></div>
         <div class="form-group"><label>日期</label><input id="ns-date" type="date"></div>
         <div class="form-group full"><label>備註（選填）</label><input id="ns-note" placeholder="例：舊貨退回、哪個商品"></div>
       </div>
@@ -4350,14 +4350,26 @@ function onReasonChange(){}
 let _nsRows=[],_nsEditId=null;
 function openNoShipReturn(editId){
   _nsEditId=editId||null;_nsRows=[];
-  G('ns-cust').innerHTML='<option value="">-- 選擇客戶 --</option>'+db.customers.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+  G('ns-cust').value='';G('ns-cust-input').value='';G('ns-cust-results').style.display='none';
   G('ns-date').value=today();G('ns-note').value='';G('ns-price').value='';G('ns-qty').value=1;
   if(editId){
     const r=db.returns.find(x=>x.id===editId);
-    if(r){G('ns-cust').value=r.customerId||'';G('ns-date').value=r.date||today();G('ns-note').value=r.detail||'';_nsRows=(r.priceItems||[]).map(i=>({price:i.price,qty:i.qty}));}
+    if(r){G('ns-cust').value=r.customerId||'';G('ns-cust-input').value=(db.customers.find(c=>c.id===r.customerId)||{}).name||'';G('ns-date').value=r.date||today();G('ns-note').value=r.detail||'';_nsRows=(r.priceItems||[]).map(i=>({price:i.price,qty:i.qty}));}
   }
   G('ns-title').textContent=editId?'編輯無出貨單退貨':'無出貨單退貨';
   renderNsRows();openModal('modal-noship');
+}
+function onNsCustSearch(){
+  const q=G('ns-cust-input').value.trim().toLowerCase();G('ns-cust').value='';
+  const box=G('ns-cust-results');
+  if(!q){box.style.display='none';renderNsRows();return;}
+  const list=db.customers.filter(c=>(c.name||'').toLowerCase().includes(q)).slice(0,30);
+  box.innerHTML=list.length?list.map(c=>`<div style="padding:9px 11px;cursor:pointer;font-size:14px;border-bottom:1px solid var(--border);" onclick="pickNsCust('${c.id}')">${c.name}</div>`).join(''):'<div style="padding:9px 11px;font-size:13px;color:var(--text3);">找不到客戶</div>';
+  box.style.display='block';renderNsRows();
+}
+function pickNsCust(id){
+  const c=db.customers.find(x=>x.id===id);if(!c)return;
+  G('ns-cust').value=id;G('ns-cust-input').value=c.name;G('ns-cust-results').style.display='none';renderNsRows();
 }
 function addNsRow(){
   const price=parseFloat(G('ns-price').value),qty=parseInt(G('ns-qty').value);
