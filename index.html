@@ -783,7 +783,7 @@ body.dg-active{cursor:grabbing;}
         <div style="display:flex;gap:7px;margin-top:8px;flex-wrap:wrap;align-items:flex-end;">
           <div class="form-group" style="flex:1 1 200px;">
             <label style="font-size:12px;">退貨售價</label>
-            <select id="ret-item" style="width:100%;"></select>
+            <input id="ret-item" type="number" min="0" step="any" placeholder="輸入售價" inputmode="decimal" style="width:100%;" onkeydown="if(event.key==='Enter'){event.preventDefault();addReturnToShipment();}">
           </div>
           <div class="form-group" style="flex:0 0 70px;">
             <label style="font-size:12px;">數量</label>
@@ -4632,15 +4632,7 @@ function renderEditShipOriginal(){
   <div style="text-align:right;padding:6px 10px;font-size:13px;font-weight:700;">出貨合計：$${fmt(total)}</div>`;
 }
 
-function fillShipReturnSelect(){
-  const el=G('ret-item');if(!el)return;
-  // 只記價錢＋數量：依這張出貨單的售價分組，顯示該價位的單價
-  const g={};_editShipItems.forEach(i=>{g[i.price]=(g[i.price]||0)+i.qty;});
-  const uf=shipUnitFn(_editShipCust);
-  const opts=Object.keys(g).map(Number).sort((a,b)=>a-b).map(pr=>({price:pr,qty:g[pr]}));
-  el.innerHTML=opts.map((o,idx)=>`<option value="${idx}">$${fmt(o.price)}</option>`).join('');
-  el._opts=opts;
-}
+function fillShipReturnSelect(){const el=G('ret-item');if(el)el.value='';}
 
 function renderEditShipReturns(){
   const el=G('edit-ship-returns');if(!el)return;
@@ -4661,18 +4653,20 @@ function renderEditShipReturns(){
 }
 
 function addReturnToShipment(){
-  const sel=G('ret-item');
-  const opt=sel&&sel._opts?sel._opts[parseInt(sel.value)]:null;
+  const price=parseFloat(G('ret-item')?.value);
   const qty=parseInt(G('ret-qty')?.value)||1;
-  if(!opt){toastAlert('請選擇退貨單價','warn');return;}
+  if(!(price>=0)||G('ret-item').value===''){toastAlert('請輸入退貨售價','warn');return;}
   if(qty<=0){toastAlert('請輸入數量','warn');return;}
-  const already=_editShipReturnItems.filter(r=>r.price===opt.price).reduce((n,r)=>n+r.qty,0);
-  if(already+qty>opt.qty){toastAlert('退貨數量超過出貨數量（已退'+already+'，出貨'+opt.qty+'）','warn');return;}
+  // 這個售價如果在出貨單裡有，就檢查不要退超過出貨數量；沒有的話照輸入的記
+  const shipped=_editShipItems.filter(i=>i.price===price).reduce((n,i)=>n+i.qty,0);
+  const already=_editShipReturnItems.filter(r=>r.price===price).reduce((n,r)=>n+r.qty,0);
+  if(shipped>0&&already+qty>shipped){toastAlert('退貨數量超過出貨數量（已退'+already+'，出貨'+shipped+'）','warn');return;}
   // 只記價錢與數量：不連商品、不進退貨頁、不動庫存
-  _editShipReturnItems.push({price:opt.price,qty,priceOnly:true});
-  if(G('ret-qty'))G('ret-qty').value='1';
+  _editShipReturnItems.push({price,qty,priceOnly:true});
+  G('ret-item').value='';if(G('ret-qty'))G('ret-qty').value='1';
   renderEditShipReturns();
   renderEditShipTotal();
+  G('ret-item').focus();
 }
 
 function renderEditShipTotal(){
