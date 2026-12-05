@@ -782,7 +782,7 @@ body.dg-active{cursor:grabbing;}
         <div id="edit-ship-returns"></div>
         <div style="display:flex;gap:7px;margin-top:8px;flex-wrap:wrap;align-items:flex-end;">
           <div class="form-group" style="flex:1 1 200px;">
-            <label style="font-size:12px;">退貨單價</label>
+            <label style="font-size:12px;">退貨售價</label>
             <select id="ret-item" style="width:100%;"></select>
           </div>
           <div class="form-group" style="flex:0 0 70px;">
@@ -4637,7 +4637,7 @@ function fillShipReturnSelect(){
   const g={};_editShipItems.forEach(i=>{g[i.price]=(g[i.price]||0)+i.qty;});
   const uf=shipUnitFn(_editShipCust);
   const opts=Object.keys(g).map(Number).sort((a,b)=>a-b).map(pr=>({price:pr,qty:g[pr]}));
-  el.innerHTML=opts.map((o,idx)=>`<option value="${idx}">單價 $${fmt(uf(o.price))}（售價 ${fmt(o.price)}・出貨 ${o.qty}）</option>`).join('');
+  el.innerHTML=opts.map((o,idx)=>`<option value="${idx}">$${fmt(o.price)}</option>`).join('');
   el._opts=opts;
 }
 
