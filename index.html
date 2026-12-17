@@ -4360,7 +4360,7 @@ function renderShipments(){
         </div>
         <div style="display:flex;gap:5px;flex-wrap:wrap;">
           <button class="btn btn-sm btn-secondary" onclick="openEditShipmentModal('${s.id}')">✏️ 編輯</button>
-          <button class="btn btn-sm btn-blue" onclick="printShipment('${s.id}')">🖨️ 列印出貨單</button>
+          ${s.handwritten?'':`<button class="btn btn-sm btn-blue" onclick="printShipment('${s.id}')">🖨️ 列印出貨單</button>`}
           <button class="btn btn-sm btn-danger" onclick="deleteShipment('${s.id}')">刪除</button>
         </div>
       </div>
