@@ -5161,7 +5161,13 @@ function renderAccounting(){
 
     // 計算勾選的出貨單總額
     const checkedShips=db.accountingChecked||{};
-    const _isOn=s=>checkedShips[s.id]!==undefined?checkedShips[s.id]:!s.superseded;
+    // 這張出貨單是否已被「別的檢視」結帳過（例如在 11 月檢視結過帳，現在看全部月份）
+    d.shipments.forEach(s=>{
+      const y=(s.date||'').slice(0,4),m=(s.date||'').slice(5,7);
+      const k=[d.cust.id+'_'+y+'_'+m,d.cust.id+'_'+y+'_all'].find(x=>(db.accountingBills||{})[x]);
+      s.billedElse=!!k&&k!==custKey;
+    });
+    const _isOn=s=>s.billedElse?false:(checkedShips[s.id]!==undefined?checkedShips[s.id]:!s.superseded);
     const checkedTotal=d.shipments.filter(s=>_isOn(s))
       .reduce((sum,s)=>{
         const retTotal=shipAmountByUnit(s.returnItems,d.cust);
@@ -5190,8 +5196,8 @@ function renderAccounting(){
       const shipActual=s.total-retTotal;
       const isChecked=_isOn(s);
       return `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;">
-        <input type="checkbox" ${isChecked?'checked':''} ${bill?'disabled':''} onchange="toggleAccountingShip('${s.id}','${d.cust.id}','${year}','${month||'all'}',${finalAmount})" style="width:16px;height:16px;cursor:${bill?'not-allowed':'pointer'};flex-shrink:0;opacity:${bill?0.6:1};">
-        <div style="color:var(--text2);flex:1;">${s.date}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複，已預設不計（後面有相似的出貨單）</span>':''}</div>
+        <input type="checkbox" ${isChecked?'checked':''} ${(bill||s.billedElse)?'disabled':''} onchange="toggleAccountingShip('${s.id}','${d.cust.id}','${year}','${month||'all'}',${finalAmount})" style="width:16px;height:16px;cursor:${bill?'not-allowed':'pointer'};flex-shrink:0;opacity:${bill?0.6:1};">
+        <div style="color:var(--text2);flex:1;">${s.date}${s.billedElse?'<span style="margin-left:6px;font-size:11px;color:var(--blue);">✓ 已結帳（其他月份檢視已結）</span>':''}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複，已預設不計（後面有相似的出貨單）</span>':''}</div>
         <div style="font-weight:600;">
           $${fmt(s.total)}
           ${retTotal>0?`<span style="color:var(--red);margin-left:4px;">-$${fmt(retTotal)}</span><span style="color:var(--accent);margin-left:4px;">=$${fmt(shipActual)}</span>`:''}
