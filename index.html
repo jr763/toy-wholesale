@@ -1317,8 +1317,9 @@ body.dg-active{cursor:grabbing;}
         <div class="form-group full"><label>備註（選填）</label><input id="ns-note" placeholder="例：舊貨退回、哪個商品"></div>
       </div>
       <div style="margin-top:12px;font-size:13px;font-weight:700;">退貨（售價 × 數量）</div>
+      <div id="ns-ptype" style="display:flex;gap:6px;margin:6px 0 2px;"></div>
       <div style="display:flex;gap:7px;align-items:flex-end;margin:6px 0;">
-        <div class="form-group" style="flex:1;"><label>售價</label><input id="ns-price" type="number" inputmode="decimal" min="0" placeholder="0"></div>
+        <div class="form-group" style="flex:1;"><label id="ns-plabel">售價</label><input id="ns-price" type="number" inputmode="decimal" min="0" placeholder="0"></div>
         <div class="form-group" style="flex:0 0 90px;"><label>數量</label><input id="ns-qty" type="number" inputmode="numeric" min="1" value="1"></div>
         <button class="btn btn-green" onclick="addNsRow()" style="align-self:flex-end;">＋</button>
       </div>
@@ -1344,8 +1345,9 @@ body.dg-active{cursor:grabbing;}
         <div class="form-group full"><label>備註（選填）</label><input id="hw-note" placeholder="例：舊貨退回、哪個商品"></div>
       </div>
       <div style="margin-top:12px;font-size:13px;font-weight:700;">出貨（售價 × 數量）</div>
+      <div id="hw-ptype" style="display:flex;gap:6px;margin:6px 0 2px;"></div>
       <div style="display:flex;gap:7px;align-items:flex-end;margin:6px 0;">
-        <div class="form-group" style="flex:1;"><label>售價</label><input id="hw-price" type="number" inputmode="decimal" min="0" placeholder="0"></div>
+        <div class="form-group" style="flex:1;"><label id="hw-plabel">售價</label><input id="hw-price" type="number" inputmode="decimal" min="0" placeholder="0"></div>
         <div class="form-group" style="flex:0 0 90px;"><label>數量</label><input id="hw-qty" type="number" inputmode="numeric" min="1" value="1"></div>
         <button class="btn btn-green" onclick="addHwRow()" style="align-self:flex-end;">＋</button>
       </div>
@@ -4414,7 +4416,7 @@ function shipOrder(s){
 }
 let _hwRows=[],_hwEditId=null;
 function openHandShipment(custId){
-  _hwRows=[];
+  _hwRows=[];_hwCost=false;
   G('hw-cust').value='';G('hw-cust-input').value='';G('hw-cust-results').style.display='none';
   G('hw-date').value=today();G('hw-note').value='';G('hw-price').value='';G('hw-qty').value=1;
   if(custId){const c=db.customers.find(x=>x.id===custId);if(c){G('hw-cust').value=c.id;G('hw-cust-input').value=c.name;}}
@@ -4435,10 +4437,16 @@ function pickHwCust(id){
 function addHwRow(){
   const price=parseFloat(G('hw-price').value),qty=parseInt(G('hw-qty').value);
   if(G('hw-price').value===''||!(price>=0)||!(qty>0)){toastAlert('請輸入售價和數量','warn');return;}
-  _hwRows.push({price,qty});G('hw-price').value='';G('hw-qty').value=1;renderHwRows();G('hw-price').focus();
+  _hwRows.push({price,qty,cost:_hwCost||undefined});G('hw-price').value='';G('hw-qty').value=1;renderHwRows();G('hw-price').focus();
+}
+let _hwCost=false;
+function renderHwPType(){
+  G('hw-ptype').innerHTML=[[false,'售價'],[true,'進價']].map(([v,l])=>`<button type="button" class="btn btn-xs ${_hwCost===v?'btn-primary':'btn-secondary'}" onclick="_hwCost=${v};renderHwPType()">${l}</button>`).join('')+`<span style="font-size:11px;color:var(--text3);align-self:center;">${_hwCost?'輸入的是進價，不再打折':'一般用售價（依客戶進價規則換算）'}</span>`;
+  G('hw-plabel').textContent=_hwCost?'進價':'售價';
 }
 function renderHwRows(){
-  G('hw-rows').innerHTML=_hwRows.map((r,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px;"><span>$${fmt(r.price)} × ${r.qty}</span><button class="btn btn-xs btn-secondary" onclick="_hwRows.splice(${i},1);renderHwRows()">✕</button></div>`).join('');
+  renderHwPType();
+  G('hw-rows').innerHTML=_hwRows.map((r,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px;"><span>${r.cost?'<span style="font-size:11px;color:var(--orange);">進價</span> ':''}$${fmt(r.price)} × ${r.qty}</span><button class="btn btn-xs btn-secondary" onclick="_hwRows.splice(${i},1);renderHwRows()">✕</button></div>`).join('');
   const cust=db.customers.find(c=>c.id===G('hw-cust').value);
   const sum=_hwRows.reduce((s,r)=>s+r.price*r.qty,0);
   G('hw-total').innerHTML=_hwRows.length?`售價合計 $${fmt(sum)}${cust?`　｜　出貨金額（單價）<strong style="color:var(--accent);">$${fmt(shipAmountByUnit(_hwRows,cust))}</strong>`:''}`:'';
@@ -4447,19 +4455,19 @@ async function saveHandShipment(){
   const cid=G('hw-cust').value;
   if(!cid){toastAlert('請搜尋並選擇客戶','warn');return;}
   if(!_hwRows.length){toastAlert('請至少加一筆','warn');return;}
-  db.shipments.push({id:uid(),handwritten:true,customerId:cid,date:G('hw-date').value||today(),note:G('hw-note').value.trim()||'手寫出貨單',items:_hwRows.map(r=>({price:r.price,qty:r.qty,name:'手寫',priceOnly:true}))});
+  db.shipments.push({id:uid(),handwritten:true,customerId:cid,date:G('hw-date').value||today(),note:G('hw-note').value.trim()||'手寫出貨單',items:_hwRows.map(r=>({price:r.price,qty:r.qty,cost:r.cost,name:'手寫',priceOnly:true}))});
   closeModal('modal-hw');renderShipments();if(G('tab-accounting')?.classList.contains('active'))renderAccounting();
   await saveShipments();toastAlert('已儲存手寫出貨單','success');
 }
 // ── 無出貨單退貨：只記 售價×數量，不動庫存；算帳時當成該客戶的扣款 ──
 let _nsRows=[],_nsEditId=null;
 function openNoShipReturn(editId,custId){
-  _nsEditId=editId||null;_nsRows=[];
+  _nsEditId=editId||null;_nsRows=[];_nsCost=false;
   G('ns-cust').value='';G('ns-cust-input').value='';G('ns-cust-results').style.display='none';
   G('ns-date').value=today();G('ns-note').value='';G('ns-price').value='';G('ns-qty').value=1;
   if(editId){
     const r=db.returns.find(x=>x.id===editId);
-    if(r){G('ns-cust').value=r.customerId||'';G('ns-cust-input').value=(db.customers.find(c=>c.id===r.customerId)||{}).name||'';G('ns-date').value=r.date||today();G('ns-note').value=r.detail||'';_nsRows=(r.priceItems||[]).map(i=>({price:i.price,qty:i.qty}));}
+    if(r){G('ns-cust').value=r.customerId||'';G('ns-cust-input').value=(db.customers.find(c=>c.id===r.customerId)||{}).name||'';G('ns-date').value=r.date||today();G('ns-note').value=r.detail||'';_nsRows=(r.priceItems||[]).map(i=>({price:i.price,qty:i.qty,cost:i.cost}));}
   }
   if(editId){const _r=db.returns.find(x=>x.id===editId);const _bi=_r?shipBillOf({id:'nr_'+editId,date:_r.date},_r.customerId):null;if(_bi)toastAlert(`這筆退貨已結帳（${_bi.bill.month||'?'}月帳），修改不會改變已結帳金額；要重算請先取消結帳`,'warn');}
   if(!editId&&custId){const c=db.customers.find(x=>x.id===custId);if(c){G('ns-cust').value=c.id;G('ns-cust-input').value=c.name;}}
@@ -4481,10 +4489,16 @@ function pickNsCust(id){
 function addNsRow(){
   const price=parseFloat(G('ns-price').value),qty=parseInt(G('ns-qty').value);
   if(!(price>=0)||G('ns-price').value===''||!(qty>0)){toastAlert('請輸入售價和數量','warn');return;}
-  _nsRows.push({price,qty});G('ns-price').value='';G('ns-qty').value=1;renderNsRows();G('ns-price').focus();
+  _nsRows.push({price,qty,cost:_nsCost||undefined});G('ns-price').value='';G('ns-qty').value=1;renderNsRows();G('ns-price').focus();
+}
+let _nsCost=false;
+function renderNsPType(){
+  G('ns-ptype').innerHTML=[[false,'售價'],[true,'進價']].map(([v,l])=>`<button type="button" class="btn btn-xs ${_nsCost===v?'btn-primary':'btn-secondary'}" onclick="_nsCost=${v};renderNsPType()">${l}</button>`).join('')+`<span style="font-size:11px;color:var(--text3);align-self:center;">${_nsCost?'輸入的是進價，不再打折':'一般用售價（依客戶進價規則換算）'}</span>`;
+  G('ns-plabel').textContent=_nsCost?'進價':'售價';
 }
 function renderNsRows(){
-  G('ns-rows').innerHTML=_nsRows.map((r,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px;"><span>$${fmt(r.price)} × ${r.qty}</span><button class="btn btn-xs btn-secondary" onclick="_nsRows.splice(${i},1);renderNsRows()">✕</button></div>`).join('');
+  renderNsPType();
+  G('ns-rows').innerHTML=_nsRows.map((r,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px;"><span>${r.cost?'<span style="font-size:11px;color:var(--orange);">進價</span> ':''}$${fmt(r.price)} × ${r.qty}</span><button class="btn btn-xs btn-secondary" onclick="_nsRows.splice(${i},1);renderNsRows()">✕</button></div>`).join('');
   const cust=db.customers.find(c=>c.id===G('ns-cust').value);
   const sum=_nsRows.reduce((s,r)=>s+r.price*r.qty,0);
   G('ns-total').innerHTML=_nsRows.length?`售價合計 $${fmt(sum)}${cust?`　｜　扣款（單價）<strong style="color:var(--red);">$${fmt(shipAmountByUnit(_nsRows,cust))}</strong>`:''}`:'';
@@ -4662,7 +4676,7 @@ function renderReturns(){
         <div style="font-size:12px;color:var(--text3);">${r.date}</div>
         <div style="font-size:15px;font-weight:700;margin:3px 0;">${cust?cust.name:'—'} <span class="badge badge-orange">無出貨單</span></div>
         ${r.detail?`<div style="font-size:12px;color:var(--text2);">${r.detail}</div>`:''}
-        <div style="margin-top:6px;font-size:13px;">${(r.priceItems||[]).map(i=>`$${fmt(i.price)} × ${i.qty}`).join('、')}　<strong style="color:var(--red);">扣款 $${fmt(amt)}</strong></div>
+        <div style="margin-top:6px;font-size:13px;">${(r.priceItems||[]).map(i=>`${i.cost?'進價 ':''}$${fmt(i.price)} × ${i.qty}`).join('、')}　<strong style="color:var(--red);">扣款 $${fmt(amt)}</strong></div>
         <div style="margin-top:8px;display:flex;gap:6px;"><button class="btn btn-sm btn-secondary" onclick="openNoShipReturn('${r.id}')">✏️ 編輯</button><button class="btn btn-sm btn-secondary" onclick="deleteNoShipReturn('${r.id}')">🗑 刪除</button></div>
       </div>`;
     }
@@ -4825,16 +4839,16 @@ let _editShipCust=null;
 function renderEditShipOriginal(){
   const el=G('edit-ship-original');if(!el)return;
   const priceMap={};
-  _editShipItems.forEach(i=>{priceMap[i.price]=(priceMap[i.price]||0)+i.qty;});
-  const rows=Object.entries(priceMap).sort((a,b)=>Number(a[0])-Number(b[0]));
+  _editShipItems.forEach(i=>{const k=i.price+(i.cost?'c':'');priceMap[k]=(priceMap[k]||0)+i.qty;});
+  const rows=Object.entries(priceMap).sort((a,b)=>parseFloat(a[0])-parseFloat(b[0]));
   const total=shipAmountByUnit(_editShipItems,_editShipCust);const uf=shipUnitFn(_editShipCust);
   el.innerHTML=`<div class="table-wrap"><table>
     <thead><tr><th>售價</th><th>單價</th><th>數量</th><th>小計</th></tr></thead>
     <tbody>${rows.map(([price,qty])=>`<tr>
-      <td style="color:var(--text2);">$${fmt(Number(price))}元</td>
-      <td style="font-weight:700;">$${fmt(uf(Number(price)))}</td>
+      <td style="color:var(--text2);">${String(price).endsWith('c')?'進價 ':''}$${fmt(parseFloat(price))}元</td>
+      <td style="font-weight:700;">$${fmt(String(price).endsWith('c')?parseFloat(price):uf(parseFloat(price)))}</td>
       <td>${qty}</td>
-      <td>$${fmt(Math.round(uf(Number(price))*qty*10)/10)}</td>
+      <td>$${fmt(Math.round((String(price).endsWith('c')?parseFloat(price):uf(parseFloat(price)))*qty*10)/10)}</td>
     </tr>`).join('')}</tbody>
   </table></div>
   ${_editShipItems.some(i=>i.added)?`<div style="font-size:12px;color:var(--text2);padding:4px 10px;">追加：${_editShipItems.map((i,k)=>i.added?`<span style="display:inline-flex;align-items:center;gap:4px;margin:2px 6px 2px 0;padding:2px 8px;border:1px solid var(--border);border-radius:12px;">售價 ${fmt(i.price)} × ${i.qty}<button class="btn btn-xs btn-danger" onclick="removeAddedShipItem(${k})">✕</button></span>`:'').join('')}</div>`:''}
@@ -4996,8 +5010,9 @@ function shipArchived(s){
 function shipUnitFn(cust){return gpMakeDisc(cust);}
 function shipAmountByUnit(items,cust){
   const fn=shipUnitFn(cust),g={};
-  (items||[]).forEach(i=>{g[i.price]=(g[i.price]||0)+i.qty;});
-  const t=Object.keys(g).reduce((sum,pr)=>sum+Math.round(fn(Number(pr))*g[pr]*10)/10,0);
+  // cost:true＝輸入的就是進價（單價），不再套折扣規則
+  (items||[]).forEach(i=>{const k=i.price+(i.cost?'c':'');g[k]=(g[k]||0)+i.qty;});
+  const t=Object.keys(g).reduce((sum,k)=>{const c=k.endsWith('c'),pr=parseFloat(k);return sum+Math.round((c?pr:fn(pr))*g[k]*10)/10;},0);
   return Math.round(t*10)/10;
 }
 let _currentPaymentKey=null;
@@ -5352,7 +5367,7 @@ async function accSwitchManual(id){
   const toWhat=isRet?'手寫出貨單':'退貨單';
   if(!await toastConfirm(`把這張單改成「${toWhat}」？（金額不變，類型互換）`))return;
   const items=isRet?(src.priceItems||[]):(src.items||[]);
-  const priceItems=items.map(i=>({price:i.price,qty:i.qty}));
+  const priceItems=items.map(i=>({price:i.price,qty:i.qty,cost:i.cost}));
   if(isRet){
     db.returns=db.returns.filter(x=>x.id!==real);
     db.shipments.push({id:uid(),handwritten:true,customerId:cid,date:src.date,note:src.detail||'手寫出貨單',items:priceItems.map(i=>({...i,name:'手寫',priceOnly:true}))});
