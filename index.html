@@ -1273,6 +1273,37 @@ body.dg-active{cursor:grabbing;}
   </div>
 </div>
 
+<!-- 結帳：選月份 -->
+<div class="modal-overlay" id="modal-checkout">
+  <div class="modal" style="max-width:380px;">
+    <div class="modal-header"><h3>結帳</h3><button class="modal-close" onclick="closeModal('modal-checkout')">×</button></div>
+    <div class="modal-body">
+      <div id="co-info" style="font-size:14px;line-height:1.7;margin-bottom:10px;"></div>
+      <div style="font-size:13px;font-weight:700;margin-bottom:6px;">這筆帳算在幾月？</div>
+      <div id="co-months" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;"></div>
+      <div class="btn-row">
+        <button class="btn btn-green" onclick="confirmCheckout()">確認結帳</button>
+        <button class="btn btn-secondary" onclick="closeModal('modal-checkout')">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 取消結帳 -->
+<div class="modal-overlay" id="modal-cancelco">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-header"><h3>取消結帳</h3><button class="modal-close" onclick="closeModal('modal-cancelco')">×</button></div>
+    <div class="modal-body">
+      <div style="font-size:13px;color:var(--text2);margin-bottom:8px;">預設取消最新一筆；要取消更早的月份，改選那一筆。</div>
+      <div id="cc-list"></div>
+      <div class="btn-row">
+        <button class="btn btn-danger" onclick="confirmCancelCheckout()">取消這筆結帳</button>
+        <button class="btn btn-secondary" onclick="closeModal('modal-cancelco')">返回</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- 無出貨單退貨 -->
 <div class="modal-overlay" id="modal-noship">
   <div class="modal" style="max-width:480px;">
@@ -5174,7 +5205,7 @@ function renderAccounting(){
     if(searchQ&&!d.cust.name.toLowerCase().includes(searchQ))return null;
 
     // 出貨單明細
-    const shipRows=d.shipments.map(s=>{
+    const rowHtml=s=>{
       const retTotal=shipAmountByUnit(s.returnItems,d.cust);
       const shipActual=s.total-retTotal;
       const isChecked=_isOn(s);
@@ -5187,6 +5218,11 @@ function renderAccounting(){
         </div>
         <button class="btn btn-xs btn-secondary" onclick="${s.noShipReturn?`openNoShipReturn('${s.id.slice(3)}')`:`openEditShipmentModal('${s.id}')`}">✏️</button>
       </div>`;
+    };
+    const shipRows=d.shipments.filter(s=>!s.billInfo).map(rowHtml).join('');
+    const billedHtml=billsHere.map(b=>{
+      const open=!!_billOpen[b.key];
+      return `<div style="border:1px solid var(--border);border-radius:8px;margin-bottom:6px;"><div style="display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13px;cursor:pointer;" onclick="toggleBillOpen('${b.key}')"><span style="color:var(--blue);font-weight:700;">✓ ${b.bill.month||'?'}月已結帳</span><span style="flex:1;color:var(--text3);font-size:11px;">${new Date(b.bill.billedAt).toLocaleDateString('zh-TW')} 結帳${(b.bill.shipIds||[]).length?'・'+b.bill.shipIds.length+' 張':''}</span><strong>$${fmt(b.bill.amount)}</strong><span style="color:var(--text3);">${open?'▲':'▼'}</span></div>${open?`<div style="padding:0 10px 6px;">${d.shipments.filter(s=>s.billInfo&&s.billInfo.key===b.key).map(rowHtml).join('')}</div>`:''}</div>`;
     }).join('');
 
     return `<div class="card" style="margin-bottom:10px;">
@@ -5203,6 +5239,7 @@ function renderAccounting(){
           <div style="display:flex;gap:5px;">
             <button class="btn btn-sm btn-secondary" onclick="toggleAccDetail('${custKey}')">📋</button>
             <button class="btn btn-sm btn-green" onclick="checkoutAccounting('${d.cust.id}','${year}',${JSON.stringify(d.shipments.filter(s=>_isOn(s)).map(s=>s.id)).replace(/"/g,'&quot;')},${actualReceivable})">結帳</button>
+            ${billsHere.length?`<button class="btn btn-sm btn-secondary" onclick="openCancelCheckout('${d.cust.id}')">取消結帳</button>`:''}
           </div>
         </div>
       </div>
@@ -5212,11 +5249,10 @@ function renderAccounting(){
         <!-- 出貨單明細 -->
         <div style="margin-bottom:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;"><div style="font-size:12px;font-weight:700;color:var(--text2);">📦 出貨明細</div><div style="display:flex;gap:5px;"><button class="btn btn-xs btn-green" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-green" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button></div></div>
-          ${shipRows||'<div style="font-size:12px;color:var(--text3);">無出貨單</div>'}
+          ${billedHtml}
+          ${shipRows||`<div style="font-size:12px;color:var(--text3);">${billsHere.length?'沒有待結帳的出貨單':'無出貨單'}</div>`}
           ${cashDiscount&&checkedTotal>0?`<div style="text-align:right;margin-top:6px;font-size:12px;color:var(--text2);">小計 $${fmt(checkedTotal)} × ${100-cashDiscount}% = <strong style="color:var(--accent);">$${fmt(actualReceivable)}</strong></div>`:''}
         </div>
-        <!-- 已結帳記錄 -->
-        ${billsHere.map(b=>`<div style="border-top:1px solid var(--border);padding:6px 0;font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;"><span style="color:var(--blue);flex:1;">✓ ${b.bill.month||''}月帳　結帳日 ${new Date(b.bill.billedAt).toLocaleDateString('zh-TW')}　${(b.bill.shipIds||[]).length?(b.bill.shipIds.length+' 張'):''}</span><strong>$${fmt(b.bill.amount)}</strong><button class="btn btn-xs btn-secondary" onclick="cancelCheckout('${b.key}')">取消結帳</button></div>`).join('')}
       </div>
     </div>`;
   }).filter(Boolean);
@@ -5294,23 +5330,44 @@ function toggleAccountingShip(shipId, custId, year, month, receivable){
   renderAccounting();
 }
 
-async function checkoutAccounting(custId, year, shipIds, amount){
+const _billOpen={};
+function toggleBillOpen(k){_billOpen[k]=!_billOpen[k];renderAccounting();}
+let _co=null;
+function checkoutAccounting(custId, year, shipIds, amount){
   if(!shipIds||!shipIds.length||!amount||amount<=0){toastAlert('沒有勾選出貨單','warn');return;}
-  const ans=prompt(`結帳 $${amount.toLocaleString()}（${shipIds.length} 張）\n這筆帳算在幾月？（預設本月）`,String(new Date().getMonth()+1));
-  if(ans===null)return;
-  const mm=parseInt(ans);
-  if(!(mm>=1&&mm<=12)){toastAlert('請輸入 1～12 的月份','warn');return;}
+  const c=db.customers.find(x=>x.id===custId);
+  _co={custId,shipIds,amount,month:new Date().getMonth()+1};
+  G('co-info').innerHTML=`<strong>${c?c.name:''}</strong>　${shipIds.length} 張出貨單<br>結帳金額 <strong style="color:var(--accent);font-size:18px;">$${amount.toLocaleString()}</strong>`;
+  renderCoMonths();openModal('modal-checkout');
+}
+function renderCoMonths(){
+  G('co-months').innerHTML=Array.from({length:12},(_,i)=>i+1).map(m=>`<button class="btn ${_co.month===m?'btn-primary':'btn-secondary'}" onclick="_co.month=${m};renderCoMonths()">${m}月</button>`).join('');
+}
+async function confirmCheckout(){
+  if(!_co)return;
   if(!db.accountingBills)db.accountingBills={};
   const cy=new Date().getFullYear();
-  const key=custId+'_'+cy+'_'+String(mm).padStart(2,'0')+'_'+Date.now().toString(36);
-  db.accountingBills[key]={amount, billedAt:Date.now(), year:String(cy), month:String(mm), custId, shipIds:[...shipIds]};
+  const key=_co.custId+'_'+cy+'_'+String(_co.month).padStart(2,'0')+'_'+Date.now().toString(36);
+  db.accountingBills[key]={amount:_co.amount, billedAt:Date.now(), year:String(cy), month:String(_co.month), custId:_co.custId, shipIds:[..._co.shipIds]};
+  closeModal('modal-checkout');_co=null;
   await saveData('meta');
   renderAccounting();
 }
-
-async function cancelCheckout(key){
-  if(!await toastConfirm('確認取消這筆結帳？取消後可重新勾選出貨單。'))return;
-  if(db.accountingBills) delete db.accountingBills[key];
+let _cc=null;
+function openCancelCheckout(custId){
+  const bills=db.accountingBills||{};
+  const list=Object.keys(bills).filter(k=>bills[k].custId===custId||(!bills[k].custId&&k.startsWith(custId+'_')))
+    .map(k=>({key:k,bill:bills[k]})).sort((a,b)=>(b.bill.billedAt||0)-(a.bill.billedAt||0));
+  if(!list.length){toastAlert('沒有可取消的結帳','warn');return;}
+  _cc={list,sel:list[0].key};renderCcList();openModal('modal-cancelco');
+}
+function renderCcList(){
+  G('cc-list').innerHTML=_cc.list.map((x,i)=>`<label style="display:flex;align-items:center;gap:8px;padding:9px 8px;border:1px solid ${_cc.sel===x.key?'var(--accent)':'var(--border)'};border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:14px;"><input type="radio" name="cc-sel" ${_cc.sel===x.key?'checked':''} onchange="_cc.sel='${x.key}';renderCcList()"><span style="flex:1;"><strong>${x.bill.month||'?'}月帳</strong>${i===0?' <span style="font-size:11px;color:var(--accent);">最新</span>':''}<br><span style="font-size:11px;color:var(--text3);">${x.bill.billedAt?new Date(x.bill.billedAt).toLocaleDateString('zh-TW'):''} 結帳${(x.bill.shipIds||[]).length?'・'+x.bill.shipIds.length+' 張':''}</span></span><strong>$${fmt(x.bill.amount)}</strong></label>`).join('');
+}
+async function confirmCancelCheckout(){
+  if(!_cc||!_cc.sel)return;
+  if(db.accountingBills)delete db.accountingBills[_cc.sel];
+  closeModal('modal-cancelco');_cc=null;
   await saveData('meta');
   renderAccounting();
 }
