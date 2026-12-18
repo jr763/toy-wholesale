@@ -755,12 +755,6 @@ body.dg-active{cursor:grabbing;}
     </select>
     <button class="btn btn-sm btn-secondary" onclick="accMonthStep(1)" title="下個月">▶</button>
     <button class="btn btn-sm btn-secondary" onclick="accMonthStep(0)">本月</button>
-    <select id="acc-status" onchange="renderAccounting()" style="width:auto;">
-      <option value="">全部狀態</option>
-      <option value="unpaid">未收款</option>
-      <option value="partial">部分收款</option>
-      <option value="paid">已收款</option>
-    </select>
     <input id="acc-search" placeholder="搜尋客戶名稱…" oninput="renderAccounting()" style="flex:1;min-width:150px;">
     <button class="btn btn-sm btn-secondary" onclick="exportAccountingCSV()">⬇ 匯出 Excel</button>
   </div>
@@ -4947,9 +4941,7 @@ function shipSettledDate(s){
   for(const mk of [m,'all']){
     const key=_cid+'_'+y+'_'+mk;
     const bill=(db.accountingBills||{})[key];if(!bill)continue;
-    const recs=(db.payments||{})[key]||[];
-    const paid=recs.reduce((a,p)=>a+p.amount,0);
-    if(recs.length&&paid>=bill.amount)return recs.map(p=>p.date||'').sort().pop();
+    if(bill.billedAt)return new Date(bill.billedAt).toISOString().slice(0,10);
   }
   return null;
 }
@@ -5152,7 +5144,7 @@ function renderAccounting(){
   }
   const year=G('acc-year')?.value||getAccountingYears()[0];
   const month=G('acc-month')?.value||'';
-  const statusFilter=G('acc-status')?.value||'';
+  const statusFilter='';
   const searchQ=(G('acc-search')?.value||'').toLowerCase();
   const data=calcAccountingData(year, month, '');
   const payments=getPayments();
@@ -5225,15 +5217,13 @@ function renderAccounting(){
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <div style="text-align:right;">
             <div style="font-size:16px;font-weight:700;color:var(--accent);">$${fmt(finalAmount)}</div>
-            ${unpaid>0?`<div style="font-size:12px;font-weight:700;color:var(--red);">未收 $${fmt(unpaid)}</div>`:''}
           </div>
-          <span style="font-size:12px;font-weight:700;color:${statusColor};">${statusLabel}</span>
+          ${bill?`<span style="font-size:12px;font-weight:700;color:var(--blue);">✓ 已結帳</span>`:''}
           <div style="display:flex;gap:5px;">
             <button class="btn btn-sm btn-secondary" onclick="toggleAccDetail('${custKey}')">📋</button>
             ${!bill
               ? `<button class="btn btn-sm btn-green" onclick="checkoutAccounting('${d.cust.id}','${year}','${month||'all'}',${actualReceivable})">結帳</button>`
-              : `<button class="btn btn-sm btn-secondary" onclick="cancelCheckout('${d.cust.id}','${year}','${month||'all'}')">取消結帳</button>
-                 <button class="btn btn-sm btn-primary" onclick="openPaymentModal('${d.cust.id}','${year}','${month||'all'}','${d.cust.name}',${bill.amount})">收款</button>`
+              : `<button class="btn btn-sm btn-secondary" onclick="cancelCheckout('${d.cust.id}','${year}','${month||'all'}')">取消結帳</button>`
             }
           </div>
         </div>
@@ -5248,18 +5238,7 @@ function renderAccounting(){
           ${cashDiscount&&checkedTotal>0?`<div style="text-align:right;margin-top:6px;font-size:12px;color:var(--text2);">小計 $${fmt(checkedTotal)} × ${100-cashDiscount}% = <strong style="color:var(--accent);">$${fmt(actualReceivable)}</strong></div>`:''}
         </div>
         <!-- 結帳收款記錄 -->
-        ${bill||paidAmount>0?`<div style="border-top:1px solid var(--border);padding-top:8px;">
-          <div style="font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text2);">💰 收款記錄</div>
-          ${bill?`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);font-size:12px;">
-            <span style="color:var(--blue);">✓ 結帳 ${new Date(bill.billedAt).toLocaleDateString('zh-TW')}</span>
-            <span style="font-weight:700;">$${fmt(bill.amount)}</span>
-          </div>`:''}
-          ${payRows}
-          ${unpaid>0?`<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:12px;margin-top:2px;">
-            <span style="color:var(--red);font-weight:700;">未收</span>
-            <span style="font-weight:700;color:var(--red);">$${fmt(unpaid)}</span>
-          </div>`:''}
-        </div>`:''}
+        ${bill?`<div style="border-top:1px solid var(--border);padding-top:8px;font-size:12px;display:flex;justify-content:space-between;"><span style="color:var(--blue);">✓ 結帳 ${new Date(bill.billedAt).toLocaleDateString('zh-TW')}</span><span style="font-weight:700;">$${fmt(bill.amount)}</span></div>`:''}
       </div>
     </div>`;
   }).filter(Boolean);
@@ -5267,7 +5246,7 @@ function renderAccounting(){
   const list=G('accounting-list');
   if(list) list.innerHTML=rows.length?rows.join(''):'<div class="empty-state"><div class="empty-icon">💰</div>沒有符合的資料</div>';
   const summary=G('acc-summary');
-  if(summary) summary.innerHTML=`應收：<strong>$${totalReceivable.toLocaleString()}</strong>　已收：<strong style="color:var(--green);">$${totalPaid.toLocaleString()}</strong>　未收：<strong style="color:var(--red);">$${totalUnpaid.toLocaleString()}</strong>`;
+  if(summary) summary.innerHTML=`合計：<strong>$${totalReceivable.toLocaleString()}</strong>`;
 }
 
 const _accDetailOpen={};
