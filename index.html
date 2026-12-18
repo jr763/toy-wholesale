@@ -4386,10 +4386,11 @@ function shipOrder(s){
   return null;
 }
 let _hwRows=[],_hwEditId=null;
-function openHandShipment(){
+function openHandShipment(custId){
   _hwRows=[];
   G('hw-cust').value='';G('hw-cust-input').value='';G('hw-cust-results').style.display='none';
   G('hw-date').value=today();G('hw-note').value='';G('hw-price').value='';G('hw-qty').value=1;
+  if(custId){const c=db.customers.find(x=>x.id===custId);if(c){G('hw-cust').value=c.id;G('hw-cust-input').value=c.name;}}
   renderHwRows();openModal('modal-hw');
 }
 function onHwCustSearch(){
@@ -4420,12 +4421,12 @@ async function saveHandShipment(){
   if(!cid){toastAlert('請搜尋並選擇客戶','warn');return;}
   if(!_hwRows.length){toastAlert('請至少加一筆','warn');return;}
   db.shipments.push({id:uid(),handwritten:true,customerId:cid,date:G('hw-date').value||today(),note:G('hw-note').value.trim()||'手寫出貨單',items:_hwRows.map(r=>({price:r.price,qty:r.qty,name:'手寫',priceOnly:true}))});
-  closeModal('modal-hw');renderShipments();
+  closeModal('modal-hw');renderShipments();if(G('tab-accounting')?.classList.contains('active'))renderAccounting();
   await saveShipments();toastAlert('已儲存手寫出貨單','success');
 }
 // ── 無出貨單退貨：只記 售價×數量，不動庫存；算帳時當成該客戶的扣款 ──
 let _nsRows=[],_nsEditId=null;
-function openNoShipReturn(editId){
+function openNoShipReturn(editId,custId){
   _nsEditId=editId||null;_nsRows=[];
   G('ns-cust').value='';G('ns-cust-input').value='';G('ns-cust-results').style.display='none';
   G('ns-date').value=today();G('ns-note').value='';G('ns-price').value='';G('ns-qty').value=1;
@@ -4433,6 +4434,7 @@ function openNoShipReturn(editId){
     const r=db.returns.find(x=>x.id===editId);
     if(r){G('ns-cust').value=r.customerId||'';G('ns-cust-input').value=(db.customers.find(c=>c.id===r.customerId)||{}).name||'';G('ns-date').value=r.date||today();G('ns-note').value=r.detail||'';_nsRows=(r.priceItems||[]).map(i=>({price:i.price,qty:i.qty}));}
   }
+  if(!editId&&custId){const c=db.customers.find(x=>x.id===custId);if(c){G('ns-cust').value=c.id;G('ns-cust-input').value=c.name;}}
   G('ns-title').textContent=editId?'編輯無出貨單退貨':'無出貨單退貨';
   renderNsRows();openModal('modal-noship');
 }
@@ -4930,6 +4932,7 @@ async function saveEditShipment(){
   await saveMultiple(['shipments','products','returns','meta']);
   closeModal('modal-edit-shipment');
   renderShipments();
+  if(G('tab-accounting')?.classList.contains('active'))renderAccounting();
   renderProducts();
   renderReturns();
   toastAlert('已儲存','success');
@@ -5119,6 +5122,7 @@ function accTrialPanel(k,d,cashDiscount){
       <input type="checkbox" ${on?'checked':''} onchange="toggleTrialShip('${k}','${s.id}')" style="width:18px;height:18px;">
       <span style="flex:1;color:var(--text2);">${s.date}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複</span>':''}</span>
       <span style="font-weight:600;">$${fmt(s.total)}${ret>0?`<span style="color:var(--red);margin-left:4px;">-$${fmt(ret)}</span><span style="color:var(--accent);margin-left:4px;">=$${fmt(net)}</span>`:''}</span>
+      <button type="button" class="btn btn-xs btn-secondary" onclick="event.preventDefault();event.stopPropagation();${s.noShipReturn?`openNoShipReturn('${s.id.slice(3)}')`:`openEditShipmentModal('${s.id}')`}">✏️</button>
     </label>`;}).join('');
   sub=Math.round(sub*10)/10;
   const disc=cashDiscount?Math.round(sub*cashDiscount/100):0;
@@ -5134,7 +5138,7 @@ function accTrialPanel(k,d,cashDiscount){
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 2px;">
       <div style="font-size:12px;color:var(--text3);">勾選要開發票的出貨單（只是算數字，不鎖定、不影響結帳）</div>
-      <div style="display:flex;gap:5px;"><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},true)">全選</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},false)">清除</button><button class="btn btn-xs btn-secondary" onclick="openInvoiceHelper('${d.cust.id}',${amount})">🧾 發票欄位</button></div>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;"><button class="btn btn-xs btn-green" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-green" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},true)">全選</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},false)">清除</button><button class="btn btn-xs btn-secondary" onclick="openInvoiceHelper('${d.cust.id}',${amount})">🧾 發票欄位</button></div>
     </div>
     ${rows||'<div style="font-size:12px;color:var(--text3);">無出貨單</div>'}
   </div>`;
@@ -5200,6 +5204,7 @@ function renderAccounting(){
           $${fmt(s.total)}
           ${retTotal>0?`<span style="color:var(--red);margin-left:4px;">-$${fmt(retTotal)}</span><span style="color:var(--accent);margin-left:4px;">=$${fmt(shipActual)}</span>`:''}
         </div>
+        <button class="btn btn-xs btn-secondary" onclick="${s.noShipReturn?`openNoShipReturn('${s.id.slice(3)}')`:`openEditShipmentModal('${s.id}')`}">✏️</button>
       </div>`;
     }).join('');
 
