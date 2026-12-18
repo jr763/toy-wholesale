@@ -4935,15 +4935,21 @@ async function saveEditShipment(){
 
 // ── 算帳 ──────────────────────────────────────
 // ── 出貨單保留規則：結帳前一律看得到；結帳並確認收齊款項後，只顯示 3 個月（超過的先隱藏，雲端資料仍在）──
-function shipSettledDate(s){
-  const o=shipOrder(s);const _cid=o?o.customerId:s.customerId;if(!_cid||!s.date)return null;
-  const y=s.date.slice(0,4),m=s.date.slice(5,7);
-  for(const mk of [m,'all']){
-    const key=_cid+'_'+y+'_'+mk;
-    const bill=(db.accountingBills||{})[key];if(!bill)continue;
-    if(bill.billedAt)return new Date(bill.billedAt).toISOString().slice(0,10);
+// 找出涵蓋這張出貨單的結帳記錄：新記錄看 shipIds（可跨月）；舊記錄依月份／整年的 key 判斷
+function shipBillOf(s,custId){
+  const bills=db.accountingBills||{};
+  const y=(s.date||'').slice(0,4),m=(s.date||'').slice(5,7);
+  for(const k in bills){
+    const b=bills[k];
+    if(b.shipIds){if(b.custId===custId&&b.shipIds.includes(s.id))return {key:k,bill:b};}
+    else if(k===custId+'_'+y+'_'+m||k===custId+'_'+y+'_all')return {key:k,bill:b};
   }
   return null;
+}
+function shipSettledDate(s){
+  const o=shipOrder(s);const _cid=o?o.customerId:s.customerId;if(!_cid||!s.date)return null;
+  const r=shipBillOf(s,_cid);
+  return r&&r.bill.billedAt?new Date(r.bill.billedAt).toISOString().slice(0,10):null;
 }
 function shipArchived(s){
   const d=shipSettledDate(s);if(!d)return false;
@@ -5148,48 +5154,24 @@ function renderAccounting(){
   const statusFilter='';
   const searchQ=(G('acc-search')?.value||'').toLowerCase();
   const data=calcAccountingData(year, month, '');
-  const payments=getPayments();
-  let totalReceivable=0, totalPaid=0, totalUnpaid=0;
+  let totalReceivable=0;
 
   const rows=data.map(d=>{
-    const key=getPaymentKey(d.cust.id, year, month||'all');
-    const payRecs=payments[key]||[];
-    const paidAmount=payRecs.reduce((s,p)=>s+p.amount,0);
     const cashDiscount=d.cust.paymentTerms?.cashDiscount||0;
     const custKey=d.cust.id+'_'+year+'_'+(month||'all');
-    const bills=db.accountingBills||{};
-    const bill=bills[custKey]||null;
-
-    // 計算勾選的出貨單總額
     const checkedShips=db.accountingChecked||{};
-    // 這張出貨單是否已被「別的檢視」結帳過（例如在 11 月檢視結過帳，現在看全部月份）
-    d.shipments.forEach(s=>{
-      const y=(s.date||'').slice(0,4),m=(s.date||'').slice(5,7);
-      const k=[d.cust.id+'_'+y+'_'+m,d.cust.id+'_'+y+'_all'].find(x=>(db.accountingBills||{})[x]);
-      s.billedElse=!!k&&k!==custKey;
-    });
-    const _isOn=s=>s.billedElse?false:(checkedShips[s.id]!==undefined?checkedShips[s.id]:!s.superseded);
+    // 每張出貨單是否已被某次結帳涵蓋（可跨月份）
+    d.shipments.forEach(s=>{s.billInfo=shipBillOf(s,d.cust.id);});
+    const billsHere=[],_seen={};
+    d.shipments.forEach(s=>{if(s.billInfo&&!_seen[s.billInfo.key]){_seen[s.billInfo.key]=1;billsHere.push(s.billInfo);}});
+    const _isOn=s=>s.billInfo?false:(checkedShips[s.id]!==undefined?checkedShips[s.id]:!s.superseded);
     const checkedTotal=d.shipments.filter(s=>_isOn(s))
-      .reduce((sum,s)=>{
-        const retTotal=shipAmountByUnit(s.returnItems,d.cust);
-        return sum+(s.total-retTotal);
-      },0);
+      .reduce((sum,s)=>sum+(s.total-shipAmountByUnit(s.returnItems,d.cust)),0);
     const cashDiscountAmt=cashDiscount?Math.round(checkedTotal*cashDiscount/100):0;
-    const actualReceivable=checkedTotal-cashDiscountAmt;
-    const finalAmount=bill?bill.amount:actualReceivable;
-    const unpaid=finalAmount-paidAmount;
-    // finalAmount 為 0 且未結帳時，視為未收款（還沒勾選出貨單）
-    const status=!bill&&finalAmount<=0?'unpaid':unpaid<=0?'paid':paidAmount>0?'partial':'unpaid';
-
-    totalReceivable+=finalAmount;
-    totalPaid+=paidAmount;
-    totalUnpaid+=Math.max(0,unpaid);
-
-    if(statusFilter&&status!==statusFilter)return null;
+    const actualReceivable=Math.round((checkedTotal-cashDiscountAmt)*10)/10;
+    const finalAmount=actualReceivable;
+    totalReceivable+=actualReceivable+billsHere.reduce((a,b)=>a+b.bill.amount,0);
     if(searchQ&&!d.cust.name.toLowerCase().includes(searchQ))return null;
-
-    const statusLabel={paid:'✅ 已收款',partial:'⚠️ 部分收款',unpaid:'❌ 未收款'}[status];
-    const statusColor={paid:'var(--green)',partial:'var(--orange)',unpaid:'var(--red)'}[status];
 
     // 出貨單明細
     const shipRows=d.shipments.map(s=>{
@@ -5197,8 +5179,8 @@ function renderAccounting(){
       const shipActual=s.total-retTotal;
       const isChecked=_isOn(s);
       return `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;">
-        <input type="checkbox" ${isChecked?'checked':''} ${(bill||s.billedElse)?'disabled':''} onchange="toggleAccountingShip('${s.id}','${d.cust.id}','${year}','${month||'all'}',${finalAmount})" style="width:16px;height:16px;cursor:${bill?'not-allowed':'pointer'};flex-shrink:0;opacity:${bill?0.6:1};">
-        <div style="color:var(--text2);flex:1;">${s.date}${s.billedElse?'<span style="margin-left:6px;font-size:11px;color:var(--blue);">✓ 已結帳（其他月份檢視已結）</span>':''}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複，已預設不計（後面有相似的出貨單）</span>':''}</div>
+        <input type="checkbox" ${isChecked?'checked':''} ${s.billInfo?'disabled':''} onchange="toggleAccountingShip('${s.id}','${d.cust.id}','${year}','${month||'all'}',${finalAmount})" style="width:16px;height:16px;cursor:${s.billInfo?'not-allowed':'pointer'};flex-shrink:0;opacity:${s.billInfo?0.6:1};">
+        <div style="color:var(--text2);flex:1;">${s.date}${s.billInfo?`<span style="margin-left:6px;font-size:11px;color:var(--blue);">✓ 已結帳（${s.billInfo.bill.month||''}月帳）</span>`:''}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複，已預設不計（後面有相似的出貨單）</span>':''}</div>
         <div style="font-weight:600;">
           $${fmt(s.total)}
           ${retTotal>0?`<span style="color:var(--red);margin-left:4px;">-$${fmt(retTotal)}</span><span style="color:var(--accent);margin-left:4px;">=$${fmt(shipActual)}</span>`:''}
@@ -5206,13 +5188,6 @@ function renderAccounting(){
         <button class="btn btn-xs btn-secondary" onclick="${s.noShipReturn?`openNoShipReturn('${s.id.slice(3)}')`:`openEditShipmentModal('${s.id}')`}">✏️</button>
       </div>`;
     }).join('');
-
-    // 收款記錄明細
-    const payRows=payRecs.map(p=>`
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;">
-        <div style="color:var(--text2);">${p.date} <span style="color:var(--text3);">${p.method}</span>${p.note?` <span style="color:var(--text3);">(${p.note})</span>`:''}</div>
-        <div style="font-weight:700;color:var(--green);">+$${fmt(p.amount)}</div>
-      </div>`).join('');
 
     return `<div class="card" style="margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
@@ -5225,13 +5200,9 @@ function renderAccounting(){
           <div style="text-align:right;">
             <div style="font-size:16px;font-weight:700;color:var(--accent);">$${fmt(finalAmount)}</div>
           </div>
-          ${bill?`<span style="font-size:12px;font-weight:700;color:var(--blue);">✓ 已結帳</span>`:''}
           <div style="display:flex;gap:5px;">
             <button class="btn btn-sm btn-secondary" onclick="toggleAccDetail('${custKey}')">📋</button>
-            ${!bill
-              ? `<button class="btn btn-sm btn-green" onclick="${month?`checkoutAccounting('${d.cust.id}','${year}','${month}',${actualReceivable})`:`toastAlert('請先在上方選擇月份再結帳','warn')`}">結帳</button>`
-              : `<button class="btn btn-sm btn-secondary" onclick="cancelCheckout('${d.cust.id}','${year}','${month||'all'}')">取消結帳</button>`
-            }
+            <button class="btn btn-sm btn-green" onclick="checkoutAccounting('${d.cust.id}','${year}',${JSON.stringify(d.shipments.filter(s=>_isOn(s)).map(s=>s.id)).replace(/"/g,'&quot;')},${actualReceivable})">結帳</button>
           </div>
         </div>
       </div>
@@ -5240,12 +5211,12 @@ function renderAccounting(){
       <div id="acc-detail-${custKey}" style="display:${_accDetailOpen[custKey]!==false?'block':'none'};margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
         <!-- 出貨單明細 -->
         <div style="margin-bottom:8px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;"><div style="font-size:12px;font-weight:700;color:var(--text2);">📦 出貨明細</div>${bill?'':`<div style="display:flex;gap:5px;"><button class="btn btn-xs btn-green" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-green" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button></div>`}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;"><div style="font-size:12px;font-weight:700;color:var(--text2);">📦 出貨明細</div><div style="display:flex;gap:5px;"><button class="btn btn-xs btn-green" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-green" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button></div></div>
           ${shipRows||'<div style="font-size:12px;color:var(--text3);">無出貨單</div>'}
           ${cashDiscount&&checkedTotal>0?`<div style="text-align:right;margin-top:6px;font-size:12px;color:var(--text2);">小計 $${fmt(checkedTotal)} × ${100-cashDiscount}% = <strong style="color:var(--accent);">$${fmt(actualReceivable)}</strong></div>`:''}
         </div>
-        <!-- 結帳收款記錄 -->
-        ${bill?`<div style="border-top:1px solid var(--border);padding-top:8px;font-size:12px;display:flex;justify-content:space-between;"><span style="color:var(--blue);">✓ 結帳 ${new Date(bill.billedAt).toLocaleDateString('zh-TW')}</span><span style="font-weight:700;">$${fmt(bill.amount)}</span></div>`:''}
+        <!-- 已結帳記錄 -->
+        ${billsHere.map(b=>`<div style="border-top:1px solid var(--border);padding:6px 0;font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;"><span style="color:var(--blue);flex:1;">✓ ${b.bill.month||''}月帳　結帳日 ${new Date(b.bill.billedAt).toLocaleDateString('zh-TW')}　${(b.bill.shipIds||[]).length?(b.bill.shipIds.length+' 張'):''}</span><strong>$${fmt(b.bill.amount)}</strong><button class="btn btn-xs btn-secondary" onclick="cancelCheckout('${b.key}')">取消結帳</button></div>`).join('')}
       </div>
     </div>`;
   }).filter(Boolean);
@@ -5323,21 +5294,22 @@ function toggleAccountingShip(shipId, custId, year, month, receivable){
   renderAccounting();
 }
 
-async function checkoutAccounting(custId, year, month, amount){
-  if(!month||month==='all'){toastAlert('請先選擇月份再結帳','warn');return;}
-  if(!amount||amount<=0){toastAlert('沒有勾選出貨單','warn');return;}
-  if(!await toastConfirm(`確認結帳 $${amount.toLocaleString()} 嗎？
-結帳後金額將鎖定，需要取消結帳才能重新勾選。`))return;
+async function checkoutAccounting(custId, year, shipIds, amount){
+  if(!shipIds||!shipIds.length||!amount||amount<=0){toastAlert('沒有勾選出貨單','warn');return;}
+  const ans=prompt(`結帳 $${amount.toLocaleString()}（${shipIds.length} 張）\n這筆帳算在幾月？（預設本月）`,String(new Date().getMonth()+1));
+  if(ans===null)return;
+  const mm=parseInt(ans);
+  if(!(mm>=1&&mm<=12)){toastAlert('請輸入 1～12 的月份','warn');return;}
   if(!db.accountingBills)db.accountingBills={};
-  const key=custId+'_'+year+'_'+month;
-  db.accountingBills[key]={amount, billedAt:Date.now(), year, month};
+  const cy=new Date().getFullYear();
+  const key=custId+'_'+cy+'_'+String(mm).padStart(2,'0')+'_'+Date.now().toString(36);
+  db.accountingBills[key]={amount, billedAt:Date.now(), year:String(cy), month:String(mm), custId, shipIds:[...shipIds]};
   await saveData('meta');
   renderAccounting();
 }
 
-async function cancelCheckout(custId, year, month){
-  if(!await toastConfirm('確認取消結帳？取消後可重新勾選出貨單。'))return;
-  const key=custId+'_'+year+'_'+month;
+async function cancelCheckout(key){
+  if(!await toastConfirm('確認取消這筆結帳？取消後可重新勾選出貨單。'))return;
   if(db.accountingBills) delete db.accountingBills[key];
   await saveData('meta');
   renderAccounting();
