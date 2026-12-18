@@ -743,20 +743,20 @@ body.dg-active{cursor:grabbing;}
   </div>
 
   <!-- 篩選 -->
-  <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">
-    <select id="acc-year" onchange="renderAccounting()" style="width:auto;"></select>
-    <button class="btn btn-sm btn-secondary" onclick="accMonthStep(-1)" title="上個月">◀</button>
-    <select id="acc-month" onchange="renderAccounting()" style="width:auto;">
+  <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">
+    <select id="acc-year" onchange="renderAccounting()" style="width:auto;padding:6px 8px;"></select>
+    <button class="btn btn-sm btn-secondary" style="padding:6px 10px;" onclick="accMonthStep(-1)" title="上個月">◀</button>
+    <select id="acc-month" onchange="renderAccounting()" style="width:auto;padding:6px 8px;">
       <option value="">全部月份</option>
       <option value="01">1月</option><option value="02">2月</option><option value="03">3月</option>
       <option value="04">4月</option><option value="05">5月</option><option value="06">6月</option>
       <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
       <option value="10">10月</option><option value="11">11月</option><option value="12">12月</option>
     </select>
-    <button class="btn btn-sm btn-secondary" onclick="accMonthStep(1)" title="下個月">▶</button>
-    <button class="btn btn-sm btn-secondary" onclick="accMonthStep(0)">本月</button>
-    <input id="acc-search" placeholder="搜尋客戶名稱…" oninput="renderAccounting()" style="flex:1;min-width:150px;">
-    <button class="btn btn-sm btn-secondary" onclick="exportAccountingCSV()">⬇ 匯出 Excel</button>
+    <button class="btn btn-sm btn-secondary" style="padding:6px 10px;" onclick="accMonthStep(1)" title="下個月">▶</button>
+    <button class="btn btn-sm btn-secondary" style="padding:6px 10px;" onclick="accMonthStep(0)">本月</button>
+    <input id="acc-search" placeholder="搜尋客戶名稱…" oninput="renderAccounting()" style="flex:1;min-width:120px;padding:7px 10px;">
+    <button class="btn btn-sm btn-secondary" style="padding:6px 10px;" onclick="exportAccountingCSV()" title="匯出 Excel">⬇ Excel</button>
   </div>
 
   <div id="accounting-list"></div>
@@ -5216,25 +5216,25 @@ function renderAccounting(){
       const isChecked=_isOn(s);
       return `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;">
         <input type="checkbox" ${isChecked?'checked':''} ${s.billInfo?'disabled':''} onchange="toggleAccountingShip('${s.id}','${d.cust.id}','${year}','${month||'all'}',${finalAmount})" style="width:16px;height:16px;cursor:${s.billInfo?'not-allowed':'pointer'};flex-shrink:0;opacity:${s.billInfo?0.6:1};">
-        <div style="color:var(--text2);flex:1;">${s.date}${s.billInfo?`<span style="margin-left:6px;font-size:11px;color:var(--blue);">✓ 已結帳（${s.billInfo.bill.month||''}月帳）</span>`:''}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複，已預設不計（後面有相似的出貨單）</span>':''}</div>
-        <div style="font-weight:600;">
-          $${fmt(s.total)}
-          ${retTotal>0?`<span style="color:var(--red);margin-left:4px;">-$${fmt(retTotal)}</span><span style="color:var(--accent);margin-left:4px;">=$${fmt(shipActual)}</span>`:''}
+        <div style="color:var(--text2);flex:1;">${s.date}${s.billInfo?`<span style="margin-left:6px;font-size:11px;color:var(--blue);">✓ 已結帳（${s.billInfo.bill.month||''}月帳）</span>`:''}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?`<span style="margin-left:6px;font-size:10px;color:var(--orange);border:1px solid var(--orange);border-radius:10px;padding:0 6px;cursor:pointer;" onclick="toastAlert('疑似重複：後面有相似的出貨單，已預設不計入。確定不是重複的話，自己勾選即可','warn')">疑似重複</span>`:''}</div>
+        <div style="text-align:right;line-height:1.35;">
+          <div style="font-weight:600;font-size:13px;">$${fmt(s.total)}</div>
+          ${retTotal>0?`<div style="font-size:11px;"><span style="color:var(--red);">退 -$${fmt(retTotal)}</span> <span style="color:var(--accent);font-weight:600;">實收 $${fmt(shipActual)}</span></div>`:''}
         </div>
-        <button class="btn btn-xs btn-secondary" onclick="${s.noShipReturn?`openNoShipReturn('${s.id.slice(3)}')`:`openEditShipmentModal('${s.id}')`}">✏️</button>
+        <button class="btn btn-xs" style="background:none;border:none;padding:2px 4px;font-size:14px;" onclick="${s.noShipReturn?`openNoShipReturn('${s.id.slice(3)}')`:`openEditShipmentModal('${s.id}')`}">✏️</button>
       </div>`;
     };
     const shipRows=d.shipments.filter(s=>!s.billInfo).map(rowHtml).join('');
     const billedHtml=billsHere.map(b=>{
       const open=!!_billOpen[b.key];
-      return `<div style="border:1px solid var(--border);border-radius:8px;margin-bottom:6px;"><div style="display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13px;cursor:pointer;" onclick="toggleBillOpen('${b.key}')"><span style="color:var(--blue);font-weight:700;">✓ ${b.bill.month||'?'}月已結帳</span><span style="flex:1;color:var(--text3);font-size:11px;">${new Date(b.bill.billedAt).toLocaleDateString('zh-TW')} 結帳${(b.bill.shipIds||[]).length?'・'+b.bill.shipIds.length+' 張':''}</span><strong>$${fmt(b.bill.amount)}</strong><span style="color:var(--text3);">${open?'▲':'▼'}</span></div>${open?`<div style="padding:0 10px 6px;">${d.shipments.filter(s=>s.billInfo&&s.billInfo.key===b.key).map(rowHtml).join('')}</div>`:''}</div>`;
+      return `<div style="border:1px solid var(--border);border-radius:8px;margin-bottom:6px;background:var(--surface2);"><div style="display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13px;cursor:pointer;" onclick="toggleBillOpen('${b.key}')"><span style="color:var(--blue);font-weight:700;">✓ ${b.bill.month||'?'}月已結帳</span><span style="flex:1;color:var(--text3);font-size:11px;">${new Date(b.bill.billedAt).toLocaleDateString('zh-TW')} 結帳${(b.bill.shipIds||[]).length?'・'+b.bill.shipIds.length+' 張':''}</span><strong>$${fmt(b.bill.amount)}</strong><span style="color:var(--blue);font-size:12px;padding:2px 6px;">${open?'收起 ▲':'展開 ▼'}</span></div>${open?`<div style="padding:0 10px 6px;">${d.shipments.filter(s=>s.billInfo&&s.billInfo.key===b.key).map(rowHtml).join('')}</div>`:''}</div>`;
     }).join('');
 
     return `<div class="card" style="margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
         <div>
           <div style="font-size:15px;font-weight:700;">${d.cust.name}</div>
-          <div style="font-size:11px;color:var(--text3);margin-top:2px;">${accRuleText(d.cust)}</div>
+          <details style="font-size:11px;color:var(--text3);margin-top:2px;"><summary style="cursor:pointer;list-style:none;">${accRuleShort(d.cust)} ▾</summary><div style="margin-top:2px;line-height:1.5;">${accRuleText(d.cust)}</div></details>
           ${cashDiscount?`<div style="font-size:11px;color:var(--blue);margin-top:2px;">💰 現金折扣 ${cashDiscount}%</div>`:''}
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -5280,6 +5280,12 @@ function accRuleText(c){
   else s='單價＝售價（無折扣）';
   if(cm&&Object.keys(cm).length)s+=`；另有 ${Object.keys(cm).length} 個售價指定固定單價`;
   return '🧮 '+s;
+}
+function accRuleShort(c){
+  const rule=c?.pricingRule,disc=c?.discount||0;
+  if(rule&&rule.normalRate>0)return '🧮 單價＝售價×'+rule.normalRate+'%';
+  if(disc)return '🧮 單價＝售價×'+(100-disc)+'%';
+  return '🧮 單價＝售價';
 }
 // 月份切換：-1 上個月、+1 下個月、0 回到本月
 function accMonthStep(n){
