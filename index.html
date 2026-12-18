@@ -5050,6 +5050,7 @@ function calcAccountingData(year, month, custId){
     });
   });
 
+  Object.values(custMap).forEach(d=>d.shipments.sort((a,b)=>(a.date||'').localeCompare(b.date||'')));
   return Object.values(custMap);
 }
 
