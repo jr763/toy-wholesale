@@ -745,6 +745,7 @@ body.dg-active{cursor:grabbing;}
   <!-- 篩選 -->
   <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">
     <select id="acc-year" onchange="renderAccounting()" style="width:auto;"></select>
+    <button class="btn btn-sm btn-secondary" onclick="accMonthStep(-1)" title="上個月">◀</button>
     <select id="acc-month" onchange="renderAccounting()" style="width:auto;">
       <option value="">全部月份</option>
       <option value="01">1月</option><option value="02">2月</option><option value="03">3月</option>
@@ -752,6 +753,8 @@ body.dg-active{cursor:grabbing;}
       <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
       <option value="10">10月</option><option value="11">11月</option><option value="12">12月</option>
     </select>
+    <button class="btn btn-sm btn-secondary" onclick="accMonthStep(1)" title="下個月">▶</button>
+    <button class="btn btn-sm btn-secondary" onclick="accMonthStep(0)">本月</button>
     <select id="acc-status" onchange="renderAccounting()" style="width:auto;">
       <option value="">全部狀態</option>
       <option value="unpaid">未收款</option>
@@ -759,6 +762,7 @@ body.dg-active{cursor:grabbing;}
       <option value="paid">已收款</option>
     </select>
     <input id="acc-search" placeholder="搜尋客戶名稱…" oninput="renderAccounting()" style="flex:1;min-width:150px;">
+    <button class="btn btn-sm btn-secondary" onclick="exportAccountingCSV()">⬇ 匯出 Excel</button>
   </div>
 
   <div id="accounting-list"></div>
@@ -5210,6 +5214,7 @@ function renderAccounting(){
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
         <div>
           <div style="font-size:15px;font-weight:700;">${d.cust.name}</div>
+          <div style="font-size:11px;color:var(--text3);margin-top:2px;">${accRuleText(d.cust)}</div>
           ${cashDiscount?`<div style="font-size:11px;color:var(--blue);margin-top:2px;">💰 現金折扣 ${cashDiscount}%</div>`:''}
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -5262,6 +5267,56 @@ function renderAccounting(){
 }
 
 const _accDetailOpen={};
+// 金額算法說明：這位客戶的單價是怎麼從售價算出來的
+function accRuleText(c){
+  const rule=c?.pricingRule,cm=c?.customCostMap,disc=c?.discount||0;
+  const rm={floor:'無條件捨去到整數',truncate1:'捨去到 0.1',decimal2:'四捨五入到 0.01',truncate2:'捨去到 0.01'};
+  let s;
+  if(rule&&rule.normalRate>0){
+    s=`單價＝售價×${rule.normalRate}%（${rm[rule.roundMode]||'四捨五入到 0.1'}）`;
+    if(rule.specialEnabled)s+=`；尾數 9 的售價×${rule.specialRate||rule.normalRate}%${rule.specialAdjust?'（先+1）':''}`;
+  }else if(disc)s=`單價＝售價×${100-disc}%（${disc}% 折扣）`;
+  else s='單價＝售價（無折扣）';
+  if(cm&&Object.keys(cm).length)s+=`；另有 ${Object.keys(cm).length} 個售價指定固定單價`;
+  return '🧮 '+s;
+}
+// 月份切換：-1 上個月、+1 下個月、0 回到本月
+function accMonthStep(n){
+  const ys=G('acc-year'),ms=G('acc-month');if(!ys||!ms)return;
+  let y=parseInt(ys.value),m=parseInt(ms.value||'0');
+  const now=new Date();
+  if(n===0||!m){y=now.getFullYear();m=now.getMonth()+1;}
+  else{m+=n;if(m<1){m=12;y--;}if(m>12){m=1;y++;}}
+  if(![...ys.options].some(o=>o.value===String(y))){toastAlert('沒有 '+y+' 年的資料','warn');return;}
+  ys.value=String(y);ms.value=String(m).padStart(2,'0');renderAccounting();
+}
+// 匯出目前篩選（年／月／客戶搜尋）的出貨明細成 CSV，Excel 可直接開
+function exportAccountingCSV(){
+  const year=G('acc-year')?.value||'',month=G('acc-month')?.value||'';
+  const q=(G('acc-search')?.value||'').toLowerCase();
+  const data=calcAccountingData(year,month,'').filter(d=>!q||d.cust.name.toLowerCase().includes(q));
+  if(!data.length){toastAlert('沒有資料可匯出','warn');return;}
+  const checked=db.accountingChecked||{};
+  const esc=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
+  const lines=[['客戶','日期','類型','出貨金額','退貨扣款','實收','有勾選計入'].map(esc).join(',')];
+  data.forEach(d=>{
+    let sum=0;
+    d.shipments.forEach(s=>{
+      const ret=shipAmountByUnit(s.returnItems,d.cust),net=Math.round((s.total-ret)*10)/10;
+      const on=checked[s.id]!==undefined?checked[s.id]:!s.superseded;
+      if(on)sum+=net;
+      lines.push([d.cust.name,s.date,s.noShipReturn?'無出貨單退貨':s.handwritten?'手寫出貨單':'出貨單',s.total,ret,net,on?'是':'否'].map(esc).join(','));
+    });
+    const cd=d.cust.paymentTerms?.cashDiscount||0;
+    const sub=Math.round(sum*10)/10;
+    lines.push([d.cust.name,'','合計（已勾選）','','',sub,''].map(esc).join(','));
+    if(cd)lines.push([d.cust.name,'','現金折扣 '+cd+'% 後','','',sub-Math.round(sub*cd/100),''].map(esc).join(','));
+  });
+  const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download=`算帳_${year}${month?'-'+month:''}.csv`;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+}
 function toggleAccDetail(custKey){
   const el=G('acc-detail-'+custKey);
   if(!el)return;
