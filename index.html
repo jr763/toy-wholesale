@@ -5239,12 +5239,11 @@ function renderAccounting(){
         </div>
       </div>
 
-      ${accTrialPanel(custKey,d,cashDiscount)}
       <!-- 展開明細 -->
-      <div id="acc-detail-${custKey}" style="display:${_accDetailOpen[custKey]?'block':'none'};margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
+      <div id="acc-detail-${custKey}" style="display:${_accDetailOpen[custKey]!==false?'block':'none'};margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
         <!-- 出貨單明細 -->
         <div style="margin-bottom:8px;">
-          <div style="font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text2);">📦 出貨明細</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;"><div style="font-size:12px;font-weight:700;color:var(--text2);">📦 出貨明細</div>${bill?'':`<div style="display:flex;gap:5px;"><button class="btn btn-xs btn-green" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-green" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button></div>`}</div>
           ${shipRows||'<div style="font-size:12px;color:var(--text3);">無出貨單</div>'}
           ${cashDiscount&&checkedTotal>0?`<div style="text-align:right;margin-top:6px;font-size:12px;color:var(--text2);">小計 $${fmt(checkedTotal)} × ${100-cashDiscount}% = <strong style="color:var(--accent);">$${fmt(actualReceivable)}</strong></div>`:''}
         </div>
