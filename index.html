@@ -1294,7 +1294,7 @@ body.dg-active{cursor:grabbing;}
   <div class="modal" style="max-width:420px;">
     <div class="modal-header"><h3>取消結帳</h3><button class="modal-close" onclick="closeModal('modal-cancelco')">×</button></div>
     <div class="modal-body">
-      <div style="font-size:13px;color:var(--text2);margin-bottom:8px;">預設取消最新一筆；要取消更早的月份，改選那一筆。</div>
+      <div style="font-size:13px;color:var(--text2);margin-bottom:8px;">選要取消哪個月的結帳（預設最新一筆）</div>
       <div id="cc-list"></div>
       <div class="btn-row">
         <button class="btn btn-danger" onclick="confirmCancelCheckout()">取消這筆結帳</button>
@@ -5362,7 +5362,12 @@ function openCancelCheckout(custId){
   _cc={list,sel:list[0].key};renderCcList();openModal('modal-cancelco');
 }
 function renderCcList(){
-  G('cc-list').innerHTML=_cc.list.map((x,i)=>`<label style="display:flex;align-items:center;gap:8px;padding:9px 8px;border:1px solid ${_cc.sel===x.key?'var(--accent)':'var(--border)'};border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:14px;"><input type="radio" name="cc-sel" ${_cc.sel===x.key?'checked':''} onchange="_cc.sel='${x.key}';renderCcList()"><span style="flex:1;"><strong>${x.bill.month||'?'}月帳</strong>${i===0?' <span style="font-size:11px;color:var(--accent);">最新</span>':''}<br><span style="font-size:11px;color:var(--text3);">${x.bill.billedAt?new Date(x.bill.billedAt).toLocaleDateString('zh-TW'):''} 結帳${(x.bill.shipIds||[]).length?'・'+x.bill.shipIds.length+' 張':''}</span></span><strong>$${fmt(x.bill.amount)}</strong></label>`).join('');
+  const cnt={};
+  G('cc-list').innerHTML='<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">'+_cc.list.map(x=>{
+    const m=x.bill.month||'?';cnt[m]=(cnt[m]||0)+1;
+    const dup=_cc.list.filter(y=>(y.bill.month||'?')===m).length>1;
+    return `<button class="btn ${_cc.sel===x.key?'btn-primary':'btn-secondary'}" onclick="_cc.sel='${x.key}';renderCcList()">${m}月${dup?`<span style="font-size:10px;">(${cnt[m]})</span>`:''}</button>`;
+  }).join('')+'</div>'+(()=>{const x=_cc.list.find(y=>y.key===_cc.sel);return x?`<div style="margin-top:10px;font-size:13px;color:var(--text2);">${x.bill.month||'?'}月帳　$${fmt(x.bill.amount)}${(x.bill.shipIds||[]).length?'　'+x.bill.shipIds.length+' 張':''}</div>`:'';})();
 }
 async function confirmCancelCheckout(){
   if(!_cc||!_cc.sel)return;
