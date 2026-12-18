@@ -745,7 +745,6 @@ body.dg-active{cursor:grabbing;}
   <!-- 篩選 -->
   <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">
     <select id="acc-year" onchange="renderAccounting()" style="width:auto;"></select>
-    <button class="btn btn-sm btn-secondary" onclick="accMonthStep(-1)" title="上個月">◀</button>
     <select id="acc-month" onchange="renderAccounting()" style="width:auto;">
       <option value="">全部月份</option>
       <option value="01">1月</option><option value="02">2月</option><option value="03">3月</option>
@@ -753,10 +752,13 @@ body.dg-active{cursor:grabbing;}
       <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
       <option value="10">10月</option><option value="11">11月</option><option value="12">12月</option>
     </select>
-    <button class="btn btn-sm btn-secondary" onclick="accMonthStep(1)" title="下個月">▶</button>
-    <button class="btn btn-sm btn-secondary" onclick="accMonthStep(0)">本月</button>
+    <select id="acc-status" onchange="renderAccounting()" style="width:auto;">
+      <option value="">全部狀態</option>
+      <option value="unpaid">未收款</option>
+      <option value="partial">部分收款</option>
+      <option value="paid">已收款</option>
+    </select>
     <input id="acc-search" placeholder="搜尋客戶名稱…" oninput="renderAccounting()" style="flex:1;min-width:150px;">
-    <button class="btn btn-sm btn-secondary" onclick="exportAccountingCSV()">⬇ 匯出 Excel</button>
   </div>
 
   <div id="accounting-list"></div>
@@ -4380,11 +4382,10 @@ function shipOrder(s){
   return null;
 }
 let _hwRows=[],_hwEditId=null;
-function openHandShipment(custId){
+function openHandShipment(){
   _hwRows=[];
   G('hw-cust').value='';G('hw-cust-input').value='';G('hw-cust-results').style.display='none';
   G('hw-date').value=today();G('hw-note').value='';G('hw-price').value='';G('hw-qty').value=1;
-  if(custId){const c=db.customers.find(x=>x.id===custId);if(c){G('hw-cust').value=c.id;G('hw-cust-input').value=c.name;}}
   renderHwRows();openModal('modal-hw');
 }
 function onHwCustSearch(){
@@ -4415,12 +4416,12 @@ async function saveHandShipment(){
   if(!cid){toastAlert('請搜尋並選擇客戶','warn');return;}
   if(!_hwRows.length){toastAlert('請至少加一筆','warn');return;}
   db.shipments.push({id:uid(),handwritten:true,customerId:cid,date:G('hw-date').value||today(),note:G('hw-note').value.trim()||'手寫出貨單',items:_hwRows.map(r=>({price:r.price,qty:r.qty,name:'手寫',priceOnly:true}))});
-  closeModal('modal-hw');renderShipments();if(G('tab-accounting')?.classList.contains('active'))renderAccounting();
+  closeModal('modal-hw');renderShipments();
   await saveShipments();toastAlert('已儲存手寫出貨單','success');
 }
 // ── 無出貨單退貨：只記 售價×數量，不動庫存；算帳時當成該客戶的扣款 ──
 let _nsRows=[],_nsEditId=null;
-function openNoShipReturn(editId,custId){
+function openNoShipReturn(editId){
   _nsEditId=editId||null;_nsRows=[];
   G('ns-cust').value='';G('ns-cust-input').value='';G('ns-cust-results').style.display='none';
   G('ns-date').value=today();G('ns-note').value='';G('ns-price').value='';G('ns-qty').value=1;
@@ -4428,7 +4429,6 @@ function openNoShipReturn(editId,custId){
     const r=db.returns.find(x=>x.id===editId);
     if(r){G('ns-cust').value=r.customerId||'';G('ns-cust-input').value=(db.customers.find(c=>c.id===r.customerId)||{}).name||'';G('ns-date').value=r.date||today();G('ns-note').value=r.detail||'';_nsRows=(r.priceItems||[]).map(i=>({price:i.price,qty:i.qty}));}
   }
-  if(!editId&&custId){const c=db.customers.find(x=>x.id===custId);if(c){G('ns-cust').value=c.id;G('ns-cust-input').value=c.name;}}
   G('ns-title').textContent=editId?'編輯無出貨單退貨':'無出貨單退貨';
   renderNsRows();openModal('modal-noship');
 }
@@ -4926,7 +4926,6 @@ async function saveEditShipment(){
   await saveMultiple(['shipments','products','returns','meta']);
   closeModal('modal-edit-shipment');
   renderShipments();
-  if(G('tab-accounting')?.classList.contains('active'))renderAccounting();
   renderProducts();
   renderReturns();
   toastAlert('已儲存','success');
@@ -4941,7 +4940,9 @@ function shipSettledDate(s){
   for(const mk of [m,'all']){
     const key=_cid+'_'+y+'_'+mk;
     const bill=(db.accountingBills||{})[key];if(!bill)continue;
-    if(bill.billedAt)return new Date(bill.billedAt).toISOString().slice(0,10);
+    const recs=(db.payments||{})[key]||[];
+    const paid=recs.reduce((a,p)=>a+p.amount,0);
+    if(recs.length&&paid>=bill.amount)return recs.map(p=>p.date||'').sort().pop();
   }
   return null;
 }
@@ -5114,7 +5115,6 @@ function accTrialPanel(k,d,cashDiscount){
       <input type="checkbox" ${on?'checked':''} onchange="toggleTrialShip('${k}','${s.id}')" style="width:18px;height:18px;">
       <span style="flex:1;color:var(--text2);">${s.date}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複</span>':''}</span>
       <span style="font-weight:600;">$${fmt(s.total)}${ret>0?`<span style="color:var(--red);margin-left:4px;">-$${fmt(ret)}</span><span style="color:var(--accent);margin-left:4px;">=$${fmt(net)}</span>`:''}</span>
-      <button type="button" class="btn btn-xs btn-secondary" onclick="event.preventDefault();event.stopPropagation();${s.noShipReturn?`openNoShipReturn('${s.id.slice(3)}')`:`openEditShipmentModal('${s.id}')`}">✏️</button>
     </label>`;}).join('');
   sub=Math.round(sub*10)/10;
   const disc=cashDiscount?Math.round(sub*cashDiscount/100):0;
@@ -5130,7 +5130,7 @@ function accTrialPanel(k,d,cashDiscount){
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 2px;">
       <div style="font-size:12px;color:var(--text3);">勾選要開發票的出貨單（只是算數字，不鎖定、不影響結帳）</div>
-      <div style="display:flex;gap:5px;flex-wrap:wrap;"><button class="btn btn-xs btn-green" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-green" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},true)">全選</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},false)">清除</button><button class="btn btn-xs btn-secondary" onclick="openInvoiceHelper('${d.cust.id}',${amount})">🧾 發票欄位</button></div>
+      <div style="display:flex;gap:5px;"><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},true)">全選</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},false)">清除</button><button class="btn btn-xs btn-secondary" onclick="openInvoiceHelper('${d.cust.id}',${amount})">🧾 發票欄位</button></div>
     </div>
     ${rows||'<div style="font-size:12px;color:var(--text3);">無出貨單</div>'}
   </div>`;
@@ -5144,7 +5144,7 @@ function renderAccounting(){
   }
   const year=G('acc-year')?.value||getAccountingYears()[0];
   const month=G('acc-month')?.value||'';
-  const statusFilter='';
+  const statusFilter=G('acc-status')?.value||'';
   const searchQ=(G('acc-search')?.value||'').toLowerCase();
   const data=calcAccountingData(year, month, '');
   const payments=getPayments();
@@ -5161,13 +5161,7 @@ function renderAccounting(){
 
     // 計算勾選的出貨單總額
     const checkedShips=db.accountingChecked||{};
-    // 這張出貨單是否已被「別的檢視」結帳過（例如在 11 月檢視結過帳，現在看全部月份）
-    d.shipments.forEach(s=>{
-      const y=(s.date||'').slice(0,4),m=(s.date||'').slice(5,7);
-      const k=[d.cust.id+'_'+y+'_'+m,d.cust.id+'_'+y+'_all'].find(x=>(db.accountingBills||{})[x]);
-      s.billedElse=!!k&&k!==custKey;
-    });
-    const _isOn=s=>s.billedElse?false:(checkedShips[s.id]!==undefined?checkedShips[s.id]:!s.superseded);
+    const _isOn=s=>checkedShips[s.id]!==undefined?checkedShips[s.id]:!s.superseded;
     const checkedTotal=d.shipments.filter(s=>_isOn(s))
       .reduce((sum,s)=>{
         const retTotal=shipAmountByUnit(s.returnItems,d.cust);
@@ -5196,13 +5190,12 @@ function renderAccounting(){
       const shipActual=s.total-retTotal;
       const isChecked=_isOn(s);
       return `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;">
-        <input type="checkbox" ${isChecked?'checked':''} ${(bill||s.billedElse)?'disabled':''} onchange="toggleAccountingShip('${s.id}','${d.cust.id}','${year}','${month||'all'}',${finalAmount})" style="width:16px;height:16px;cursor:${bill?'not-allowed':'pointer'};flex-shrink:0;opacity:${bill?0.6:1};">
-        <div style="color:var(--text2);flex:1;">${s.date}${s.billedElse?'<span style="margin-left:6px;font-size:11px;color:var(--blue);">✓ 已結帳（其他月份檢視已結）</span>':''}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複，已預設不計（後面有相似的出貨單）</span>':''}</div>
+        <input type="checkbox" ${isChecked?'checked':''} ${bill?'disabled':''} onchange="toggleAccountingShip('${s.id}','${d.cust.id}','${year}','${month||'all'}',${finalAmount})" style="width:16px;height:16px;cursor:${bill?'not-allowed':'pointer'};flex-shrink:0;opacity:${bill?0.6:1};">
+        <div style="color:var(--text2);flex:1;">${s.date}${s.noShipReturn?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">無出貨單退貨</span>':''}${s.superseded?'<span style="margin-left:6px;font-size:11px;color:var(--orange);">疑似重複，已預設不計（後面有相似的出貨單）</span>':''}</div>
         <div style="font-weight:600;">
           $${fmt(s.total)}
           ${retTotal>0?`<span style="color:var(--red);margin-left:4px;">-$${fmt(retTotal)}</span><span style="color:var(--accent);margin-left:4px;">=$${fmt(shipActual)}</span>`:''}
         </div>
-        <button class="btn btn-xs btn-secondary" onclick="${s.noShipReturn?`openNoShipReturn('${s.id.slice(3)}')`:`openEditShipmentModal('${s.id}')`}">✏️</button>
       </div>`;
     }).join('');
 
@@ -5217,34 +5210,47 @@ function renderAccounting(){
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
         <div>
           <div style="font-size:15px;font-weight:700;">${d.cust.name}</div>
-          <div style="font-size:11px;color:var(--text3);margin-top:2px;">${accRuleText(d.cust)}</div>
           ${cashDiscount?`<div style="font-size:11px;color:var(--blue);margin-top:2px;">💰 現金折扣 ${cashDiscount}%</div>`:''}
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <div style="text-align:right;">
             <div style="font-size:16px;font-weight:700;color:var(--accent);">$${fmt(finalAmount)}</div>
+            ${unpaid>0?`<div style="font-size:12px;font-weight:700;color:var(--red);">未收 $${fmt(unpaid)}</div>`:''}
           </div>
-          ${bill?`<span style="font-size:12px;font-weight:700;color:var(--blue);">✓ 已結帳</span>`:''}
+          <span style="font-size:12px;font-weight:700;color:${statusColor};">${statusLabel}</span>
           <div style="display:flex;gap:5px;">
             <button class="btn btn-sm btn-secondary" onclick="toggleAccDetail('${custKey}')">📋</button>
             ${!bill
               ? `<button class="btn btn-sm btn-green" onclick="checkoutAccounting('${d.cust.id}','${year}','${month||'all'}',${actualReceivable})">結帳</button>`
-              : `<button class="btn btn-sm btn-secondary" onclick="cancelCheckout('${d.cust.id}','${year}','${month||'all'}')">取消結帳</button>`
+              : `<button class="btn btn-sm btn-secondary" onclick="cancelCheckout('${d.cust.id}','${year}','${month||'all'}')">取消結帳</button>
+                 <button class="btn btn-sm btn-primary" onclick="openPaymentModal('${d.cust.id}','${year}','${month||'all'}','${d.cust.name}',${bill.amount})">收款</button>`
             }
           </div>
         </div>
       </div>
 
+      ${accTrialPanel(custKey,d,cashDiscount)}
       <!-- 展開明細 -->
-      <div id="acc-detail-${custKey}" style="display:${_accDetailOpen[custKey]!==false?'block':'none'};margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
+      <div id="acc-detail-${custKey}" style="display:${_accDetailOpen[custKey]?'block':'none'};margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
         <!-- 出貨單明細 -->
         <div style="margin-bottom:8px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;"><div style="font-size:12px;font-weight:700;color:var(--text2);">📦 出貨明細</div>${bill?'':`<div style="display:flex;gap:5px;"><button class="btn btn-xs btn-green" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-green" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button></div>`}</div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text2);">📦 出貨明細</div>
           ${shipRows||'<div style="font-size:12px;color:var(--text3);">無出貨單</div>'}
           ${cashDiscount&&checkedTotal>0?`<div style="text-align:right;margin-top:6px;font-size:12px;color:var(--text2);">小計 $${fmt(checkedTotal)} × ${100-cashDiscount}% = <strong style="color:var(--accent);">$${fmt(actualReceivable)}</strong></div>`:''}
         </div>
         <!-- 結帳收款記錄 -->
-        ${bill?`<div style="border-top:1px solid var(--border);padding-top:8px;font-size:12px;display:flex;justify-content:space-between;"><span style="color:var(--blue);">✓ 結帳 ${new Date(bill.billedAt).toLocaleDateString('zh-TW')}</span><span style="font-weight:700;">$${fmt(bill.amount)}</span></div>`:''}
+        ${bill||paidAmount>0?`<div style="border-top:1px solid var(--border);padding-top:8px;">
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text2);">💰 收款記錄</div>
+          ${bill?`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);font-size:12px;">
+            <span style="color:var(--blue);">✓ 結帳 ${new Date(bill.billedAt).toLocaleDateString('zh-TW')}</span>
+            <span style="font-weight:700;">$${fmt(bill.amount)}</span>
+          </div>`:''}
+          ${payRows}
+          ${unpaid>0?`<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:12px;margin-top:2px;">
+            <span style="color:var(--red);font-weight:700;">未收</span>
+            <span style="font-weight:700;color:var(--red);">$${fmt(unpaid)}</span>
+          </div>`:''}
+        </div>`:''}
       </div>
     </div>`;
   }).filter(Boolean);
@@ -5252,60 +5258,10 @@ function renderAccounting(){
   const list=G('accounting-list');
   if(list) list.innerHTML=rows.length?rows.join(''):'<div class="empty-state"><div class="empty-icon">💰</div>沒有符合的資料</div>';
   const summary=G('acc-summary');
-  if(summary) summary.innerHTML=`合計：<strong>$${totalReceivable.toLocaleString()}</strong>`;
+  if(summary) summary.innerHTML=`應收：<strong>$${totalReceivable.toLocaleString()}</strong>　已收：<strong style="color:var(--green);">$${totalPaid.toLocaleString()}</strong>　未收：<strong style="color:var(--red);">$${totalUnpaid.toLocaleString()}</strong>`;
 }
 
 const _accDetailOpen={};
-// 金額算法說明：這位客戶的單價是怎麼從售價算出來的
-function accRuleText(c){
-  const rule=c?.pricingRule,cm=c?.customCostMap,disc=c?.discount||0;
-  const rm={floor:'無條件捨去到整數',truncate1:'捨去到 0.1',decimal2:'四捨五入到 0.01',truncate2:'捨去到 0.01'};
-  let s;
-  if(rule&&rule.normalRate>0){
-    s=`單價＝售價×${rule.normalRate}%（${rm[rule.roundMode]||'四捨五入到 0.1'}）`;
-    if(rule.specialEnabled)s+=`；尾數 9 的售價×${rule.specialRate||rule.normalRate}%${rule.specialAdjust?'（先+1）':''}`;
-  }else if(disc)s=`單價＝售價×${100-disc}%（${disc}% 折扣）`;
-  else s='單價＝售價（無折扣）';
-  if(cm&&Object.keys(cm).length)s+=`；另有 ${Object.keys(cm).length} 個售價指定固定單價`;
-  return '🧮 '+s;
-}
-// 月份切換：-1 上個月、+1 下個月、0 回到本月
-function accMonthStep(n){
-  const ys=G('acc-year'),ms=G('acc-month');if(!ys||!ms)return;
-  let y=parseInt(ys.value),m=parseInt(ms.value||'0');
-  const now=new Date();
-  if(n===0||!m){y=now.getFullYear();m=now.getMonth()+1;}
-  else{m+=n;if(m<1){m=12;y--;}if(m>12){m=1;y++;}}
-  if(![...ys.options].some(o=>o.value===String(y))){toastAlert('沒有 '+y+' 年的資料','warn');return;}
-  ys.value=String(y);ms.value=String(m).padStart(2,'0');renderAccounting();
-}
-// 匯出目前篩選（年／月／客戶搜尋）的出貨明細成 CSV，Excel 可直接開
-function exportAccountingCSV(){
-  const year=G('acc-year')?.value||'',month=G('acc-month')?.value||'';
-  const q=(G('acc-search')?.value||'').toLowerCase();
-  const data=calcAccountingData(year,month,'').filter(d=>!q||d.cust.name.toLowerCase().includes(q));
-  if(!data.length){toastAlert('沒有資料可匯出','warn');return;}
-  const checked=db.accountingChecked||{};
-  const esc=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
-  const lines=[['客戶','日期','類型','出貨金額','退貨扣款','實收','有勾選計入'].map(esc).join(',')];
-  data.forEach(d=>{
-    let sum=0;
-    d.shipments.forEach(s=>{
-      const ret=shipAmountByUnit(s.returnItems,d.cust),net=Math.round((s.total-ret)*10)/10;
-      const on=checked[s.id]!==undefined?checked[s.id]:!s.superseded;
-      if(on)sum+=net;
-      lines.push([d.cust.name,s.date,s.noShipReturn?'無出貨單退貨':s.handwritten?'手寫出貨單':'出貨單',s.total,ret,net,on?'是':'否'].map(esc).join(','));
-    });
-    const cd=d.cust.paymentTerms?.cashDiscount||0;
-    const sub=Math.round(sum*10)/10;
-    lines.push([d.cust.name,'','合計（已勾選）','','',sub,''].map(esc).join(','));
-    if(cd)lines.push([d.cust.name,'','現金折扣 '+cd+'% 後','','',sub-Math.round(sub*cd/100),''].map(esc).join(','));
-  });
-  const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`算帳_${year}${month?'-'+month:''}.csv`;document.body.appendChild(a);a.click();
-  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
-}
 function toggleAccDetail(custKey){
   const el=G('acc-detail-'+custKey);
   if(!el)return;
