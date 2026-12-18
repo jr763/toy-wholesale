@@ -5252,7 +5252,7 @@ function renderAccounting(){
       <div id="acc-detail-${custKey}" style="display:${_accDetailOpen[custKey]!==false?'block':'none'};margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
         <!-- 出貨單明細 -->
         <div style="margin-bottom:8px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;"><div style="font-size:12px;font-weight:700;color:var(--text2);">📦 出貨明細</div><div style="display:flex;gap:5px;"><button class="btn btn-xs btn-secondary" style="color:var(--green);" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-secondary" style="color:var(--green);" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button></div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;"><div style="font-size:12px;font-weight:700;color:var(--text2);">📦 出貨明細</div><details class="acc-add" style="position:relative;"><summary class="btn btn-xs btn-secondary" style="list-style:none;cursor:pointer;color:var(--green);">＋ 新增單據</summary><div style="position:absolute;right:0;top:100%;margin-top:4px;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.12);z-index:40;min-width:130px;overflow:hidden;"><div style="padding:10px 12px;font-size:13px;cursor:pointer;border-bottom:1px solid var(--border);" onclick="openHandShipment('${d.cust.id}')">手寫出貨單</div><div style="padding:10px 12px;font-size:13px;cursor:pointer;" onclick="openNoShipReturn(null,'${d.cust.id}')">退貨單</div></div></details></div>
           ${billedHtml}
           ${shipRows||`<div style="font-size:12px;color:var(--text3);">${billsHere.length?'沒有待結帳的出貨單':'無出貨單'}</div>`}
           ${cashDiscount&&checkedTotal>0?`<div style="text-align:right;margin-top:6px;font-size:12px;color:var(--text2);">小計 $${fmt(checkedTotal)} × ${100-cashDiscount}% = <strong style="color:var(--accent);">$${fmt(actualReceivable)}</strong></div>`:''}
@@ -5341,7 +5341,9 @@ function checkoutAccounting(custId, year, shipIds, amount){
   if(!shipIds||!shipIds.length||!amount||amount<=0){toastAlert('沒有勾選出貨單','warn');return;}
   const c=db.customers.find(x=>x.id===custId);
   _co={custId,shipIds,amount,month:new Date().getMonth()+1,year:new Date().getFullYear()};
-  G('co-info').innerHTML=`<strong>${c?c.name:''}</strong>　${shipIds.length} 張出貨單<br>結帳金額 <strong style="color:var(--accent);font-size:18px;">$${amount.toLocaleString()}</strong>`;
+  const _ds=shipIds.map(id=>{const sh=db.shipments.find(x=>x.id===id);if(sh)return {d:sh.date||'',t:sh.handwritten?'手寫':''};const r=id.startsWith('nr_')?(db.returns||[]).find(x=>x.id===id.slice(3)):null;return r?{d:r.date||'',t:'退貨'}:{d:'',t:''};}).sort((a,b)=>a.d.localeCompare(b.d));
+  const _dl=_ds.map(x=>`${(x.d||'').slice(5).replace('-','/')}${x.t?`<span style="color:var(--orange);font-size:11px;">(${x.t})</span>`:''}`).join('、');
+  G('co-info').innerHTML=`<strong>${c?c.name:''}</strong>　${shipIds.length} 張出貨單<div style="font-size:12px;color:var(--text2);margin:2px 0 4px;line-height:1.6;">${_dl}</div>結帳金額 <strong style="color:var(--accent);font-size:18px;">$${amount.toLocaleString()}</strong>`;
   renderCoMonths();openModal('modal-checkout');
 }
 function renderCoMonths(){
