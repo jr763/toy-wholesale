@@ -770,6 +770,7 @@ body.dg-active{cursor:grabbing;}
       <button class="modal-close" onclick="closeModal('modal-edit-shipment')">×</button>
     </div>
     <div class="modal-body">
+      <div id="edit-ship-billed-warn" style="display:none;background:var(--orange-bg,#fff3e0);border:1px solid var(--orange);border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:10px;line-height:1.6;"></div>
       <!-- 原始出貨（唯讀） -->
       <div style="font-size:13px;font-weight:700;margin-bottom:6px;">📦 原始出貨</div>
       <div id="edit-ship-original"></div>
@@ -1280,6 +1281,7 @@ body.dg-active{cursor:grabbing;}
     <div class="modal-body">
       <div id="co-info" style="font-size:14px;line-height:1.7;margin-bottom:10px;"></div>
       <div style="font-size:13px;font-weight:700;margin-bottom:6px;">這筆帳算在幾月？</div>
+      <div id="co-year" style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:8px;"></div>
       <div id="co-months" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;"></div>
       <div class="btn-row">
         <button class="btn btn-green" onclick="confirmCheckout()">確認結帳</button>
@@ -4459,6 +4461,7 @@ function openNoShipReturn(editId,custId){
     const r=db.returns.find(x=>x.id===editId);
     if(r){G('ns-cust').value=r.customerId||'';G('ns-cust-input').value=(db.customers.find(c=>c.id===r.customerId)||{}).name||'';G('ns-date').value=r.date||today();G('ns-note').value=r.detail||'';_nsRows=(r.priceItems||[]).map(i=>({price:i.price,qty:i.qty}));}
   }
+  if(editId){const _r=db.returns.find(x=>x.id===editId);const _bi=_r?shipBillOf({id:'nr_'+editId,date:_r.date},_r.customerId):null;if(_bi)toastAlert(`這筆退貨已結帳（${_bi.bill.month||'?'}月帳），修改不會改變已結帳金額；要重算請先取消結帳`,'warn');}
   if(!editId&&custId){const c=db.customers.find(x=>x.id===custId);if(c){G('ns-cust').value=c.id;G('ns-cust-input').value=c.name;}}
   G('ns-title').textContent=editId?'編輯無出貨單退貨':'無出貨單退貨';
   renderNsRows();openModal('modal-noship');
@@ -4807,6 +4810,8 @@ function openEditShipmentModal(shipId){
   _editShipItems=(s.items||[]).map(i=>({...i}));
   _editShipReturnItems=(s.returnItems||[]).map(i=>({...i}));
   G('edit-ship-title').textContent=`編輯出貨單 - ${c?c.name:'未知客戶'} ${s.date}`;
+  const _bi=c?shipBillOf(s,c.id):null,_bw=G('edit-ship-billed-warn');
+  if(_bw){_bw.style.display=_bi?'block':'none';if(_bi)_bw.innerHTML=`⚠️ 這張單已結帳（${_bi.bill.month||'?'}月帳 $${fmt(_bi.bill.amount)}）。現在修改<strong>不會改變已結帳的金額</strong>；要重新計算，請先到算帳按「取消結帳」。`;}
   if(G('ret-qty'))G('ret-qty').value='1';
   if(G('add-ship-price'))G('add-ship-price').value='';if(G('add-ship-qty'))G('add-ship-qty').value='1';
   fillShipReturnSelect();
@@ -5336,17 +5341,18 @@ let _co=null;
 function checkoutAccounting(custId, year, shipIds, amount){
   if(!shipIds||!shipIds.length||!amount||amount<=0){toastAlert('沒有勾選出貨單','warn');return;}
   const c=db.customers.find(x=>x.id===custId);
-  _co={custId,shipIds,amount,month:new Date().getMonth()+1};
+  _co={custId,shipIds,amount,month:new Date().getMonth()+1,year:new Date().getFullYear()};
   G('co-info').innerHTML=`<strong>${c?c.name:''}</strong>　${shipIds.length} 張出貨單<br>結帳金額 <strong style="color:var(--accent);font-size:18px;">$${amount.toLocaleString()}</strong>`;
   renderCoMonths();openModal('modal-checkout');
 }
 function renderCoMonths(){
+  G('co-year').innerHTML=`<button class="btn btn-xs btn-secondary" onclick="_co.year--;renderCoMonths()">◀</button><strong style="font-size:15px;">${_co.year} 年</strong><button class="btn btn-xs btn-secondary" onclick="_co.year++;renderCoMonths()">▶</button>`;
   G('co-months').innerHTML=Array.from({length:12},(_,i)=>i+1).map(m=>`<button class="btn ${_co.month===m?'btn-primary':'btn-secondary'}" onclick="_co.month=${m};renderCoMonths()">${m}月</button>`).join('');
 }
 async function confirmCheckout(){
   if(!_co)return;
   if(!db.accountingBills)db.accountingBills={};
-  const cy=new Date().getFullYear();
+  const cy=_co.year;
   const key=_co.custId+'_'+cy+'_'+String(_co.month).padStart(2,'0')+'_'+Date.now().toString(36);
   db.accountingBills[key]={amount:_co.amount, billedAt:Date.now(), year:String(cy), month:String(_co.month), custId:_co.custId, shipIds:[..._co.shipIds]};
   closeModal('modal-checkout');_co=null;
