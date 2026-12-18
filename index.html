@@ -5222,6 +5222,7 @@ function renderAccounting(){
           ${retTotal>0?`<div style="font-size:11px;"><span style="color:var(--red);">退 -$${fmt(retTotal)}</span> <span style="color:var(--accent);font-weight:600;">實收 $${fmt(shipActual)}</span></div>`:''}
         </div>
         <button class="btn btn-xs" style="background:none;border:none;padding:2px 4px;font-size:14px;" onclick="${s.noShipReturn?`openNoShipReturn('${s.id.slice(3)}')`:`openEditShipmentModal('${s.id}')`}">✏️</button>
+        ${(s.handwritten||s.noShipReturn)?`<button class="btn btn-xs" style="background:none;border:none;padding:2px 4px;font-size:14px;" title="${s.noShipReturn?'改成手寫出貨單':'改成退貨單'}" onclick="accSwitchManual('${s.id}')">⇄</button><button class="btn btn-xs" style="background:none;border:none;padding:2px 4px;font-size:14px;" title="刪除" onclick="accDeleteManual('${s.id}')">🗑</button>`:''}
       </div>`;
     };
     const shipRows=d.shipments.filter(s=>!s.billInfo).map(rowHtml).join('');
@@ -5340,16 +5341,50 @@ function toggleAccountingShip(shipId, custId, year, month, receivable){
   renderAccounting();
 }
 
+// 手動新增的單據：出貨⇄退貨切換、刪除（已結帳的要先取消結帳）
+async function accSwitchManual(id){
+  const isRet=id.startsWith('nr_');
+  const real=isRet?id.slice(3):id;
+  const src=isRet?(db.returns||[]).find(x=>x.id===real):db.shipments.find(x=>x.id===real);
+  if(!src){toastAlert('找不到這張單','warn');return;}
+  const cid=src.customerId;
+  if(shipBillOf({id,date:src.date},cid)){toastAlert('這張單已結帳，請先取消結帳再切換','warn');return;}
+  const toWhat=isRet?'手寫出貨單':'退貨單';
+  if(!await toastConfirm(`把這張單改成「${toWhat}」？（金額不變，類型互換）`))return;
+  const items=isRet?(src.priceItems||[]):(src.items||[]);
+  const priceItems=items.map(i=>({price:i.price,qty:i.qty}));
+  if(isRet){
+    db.returns=db.returns.filter(x=>x.id!==real);
+    db.shipments.push({id:uid(),handwritten:true,customerId:cid,date:src.date,note:src.detail||'手寫出貨單',items:priceItems.map(i=>({...i,name:'手寫',priceOnly:true}))});
+    await Promise.all([saveReturns(),saveShipments()]);
+  }else{
+    db.shipments=db.shipments.filter(x=>x.id!==real);
+    db.returns.push({id:uid(),customerId:cid,date:src.date,detail:(src.note&&src.note!=='手寫出貨單')?src.note:'',priceItems,noShip:true,items:[],reason:'無出貨單退貨',disposition:'無出貨單'});
+    await Promise.all([saveShipments(),saveReturns()]);
+  }
+  renderAccounting();toastAlert('已改成'+toWhat,'success');
+}
+async function accDeleteManual(id){
+  const isRet=id.startsWith('nr_');
+  const real=isRet?id.slice(3):id;
+  const src=isRet?(db.returns||[]).find(x=>x.id===real):db.shipments.find(x=>x.id===real);
+  if(!src){toastAlert('找不到這張單','warn');return;}
+  if(shipBillOf({id,date:src.date},src.customerId)){toastAlert('這張單已結帳，請先取消結帳再刪除','warn');return;}
+  if(!await toastConfirm('刪除這張'+(isRet?'退貨單':'手寫出貨單')+'？刪除後無法復原。'))return;
+  if(isRet){db.returns=db.returns.filter(x=>x.id!==real);await saveReturns();}
+  else{db.shipments=db.shipments.filter(x=>x.id!==real);await saveShipments();}
+  renderAccounting();toastAlert('已刪除','success');
+}
 const _billOpen={};
 function toggleBillOpen(k){_billOpen[k]=!_billOpen[k];renderAccounting();}
 let _co=null;
 function checkoutAccounting(custId, year, shipIds, amount){
-  if(!shipIds||!shipIds.length||!amount||amount<=0){toastAlert('沒有勾選出貨單','warn');return;}
+  if(!shipIds||!shipIds.length||typeof amount!=='number'||isNaN(amount)){toastAlert('沒有勾選出貨單','warn');return;}
   const c=db.customers.find(x=>x.id===custId);
   _co={custId,shipIds,amount,month:new Date().getMonth()+1,year:new Date().getFullYear()};
   const _ds=shipIds.map(id=>{const sh=db.shipments.find(x=>x.id===id);if(sh)return {d:sh.date||'',t:sh.handwritten?'手寫':''};const r=id.startsWith('nr_')?(db.returns||[]).find(x=>x.id===id.slice(3)):null;return r?{d:r.date||'',t:'退貨'}:{d:'',t:''};}).sort((a,b)=>a.d.localeCompare(b.d));
   const _dl=_ds.map(x=>`${(x.d||'').slice(5).replace('-','/')}${x.t?`<span style="color:var(--orange);font-size:11px;">(${x.t})</span>`:''}`).join('、');
-  G('co-info').innerHTML=`<strong>${c?c.name:''}</strong>　${shipIds.length} 張出貨單<div style="font-size:12px;color:var(--text2);margin:2px 0 4px;line-height:1.6;">${_dl}</div>結帳金額 <strong style="color:var(--accent);font-size:18px;">$${amount.toLocaleString()}</strong>`;
+  G('co-info').innerHTML=`<strong>${c?c.name:''}</strong>　${shipIds.length} 張出貨單<div style="font-size:12px;color:var(--text2);margin:2px 0 4px;line-height:1.6;">${_dl}</div>結帳金額 <strong style="color:${amount<0?'var(--red)':'var(--accent)'};font-size:18px;">${amount<0?'-':''}$${Math.abs(amount).toLocaleString()}</strong>${amount<0?'<span style="font-size:12px;color:var(--text3);">　（只有退貨，等於扣款）</span>':''}`;
   renderCoMonths();openModal('modal-checkout');
 }
 function renderCoMonths(){
