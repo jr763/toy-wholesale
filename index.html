@@ -5173,7 +5173,7 @@ function accTrialPanel(k,d,cashDiscount){
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 2px;">
       <div style="font-size:12px;color:var(--text3);">勾選要開發票的出貨單（只是算數字，不鎖定、不影響結帳）</div>
-      <div style="display:flex;gap:5px;flex-wrap:wrap;"><button class="btn btn-xs btn-green" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-green" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},true)">全選</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},false)">清除</button><button class="btn btn-xs btn-secondary" onclick="openInvoiceHelper('${d.cust.id}',${amount})">🧾 發票欄位</button></div>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;"><button class="btn btn-xs btn-secondary" style="color:var(--green);" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-secondary" style="color:var(--green);" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},true)">全選</button><button class="btn btn-xs btn-secondary" onclick="trialSelectAll('${k}',${ids},false)">清除</button><button class="btn btn-xs btn-secondary" onclick="openInvoiceHelper('${d.cust.id}',${amount})">🧾 發票欄位</button></div>
     </div>
     ${rows||'<div style="font-size:12px;color:var(--text3);">無出貨單</div>'}
   </div>`;
@@ -5190,7 +5190,7 @@ function renderAccounting(){
   const statusFilter='';
   const searchQ=(G('acc-search')?.value||'').toLowerCase();
   const data=calcAccountingData(year, month, '');
-  let totalReceivable=0;
+  let totalReceivable=0,totalBilled=0;
 
   const rows=data.map(d=>{
     const cashDiscount=d.cust.paymentTerms?.cashDiscount||0;
@@ -5206,7 +5206,7 @@ function renderAccounting(){
     const cashDiscountAmt=cashDiscount?Math.round(checkedTotal*cashDiscount/100):0;
     const actualReceivable=Math.round((checkedTotal-cashDiscountAmt)*10)/10;
     const finalAmount=actualReceivable;
-    totalReceivable+=actualReceivable+billsHere.reduce((a,b)=>a+b.bill.amount,0);
+    totalReceivable+=actualReceivable;totalBilled+=billsHere.reduce((a,b)=>a+b.bill.amount,0);
     if(searchQ&&!d.cust.name.toLowerCase().includes(searchQ))return null;
 
     // 出貨單明細
@@ -5239,12 +5239,11 @@ function renderAccounting(){
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <div style="text-align:right;">
-            <div style="font-size:16px;font-weight:700;color:var(--accent);">$${fmt(finalAmount)}</div>
+            <div style="font-size:11px;color:var(--text3);">待結帳</div><div style="font-size:16px;font-weight:700;color:var(--accent);">$${fmt(finalAmount)}</div>
           </div>
           <div style="display:flex;gap:5px;">
-            <button class="btn btn-sm btn-secondary" onclick="toggleAccDetail('${custKey}')">📋</button>
             <button class="btn btn-sm btn-green" onclick="checkoutAccounting('${d.cust.id}','${year}',${JSON.stringify(d.shipments.filter(s=>_isOn(s)).map(s=>s.id)).replace(/"/g,'&quot;')},${actualReceivable})">結帳</button>
-            ${billsHere.length?`<button class="btn btn-sm btn-secondary" onclick="openCancelCheckout('${d.cust.id}')">取消結帳</button>`:''}
+            ${billsHere.length?`<button class="btn btn-xs" style="background:none;border:none;color:var(--text3);text-decoration:underline;" onclick="openCancelCheckout('${d.cust.id}')">取消結帳</button>`:''}
           </div>
         </div>
       </div>
@@ -5253,7 +5252,7 @@ function renderAccounting(){
       <div id="acc-detail-${custKey}" style="display:${_accDetailOpen[custKey]!==false?'block':'none'};margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
         <!-- 出貨單明細 -->
         <div style="margin-bottom:8px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;"><div style="font-size:12px;font-weight:700;color:var(--text2);">📦 出貨明細</div><div style="display:flex;gap:5px;"><button class="btn btn-xs btn-green" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-green" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button></div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;"><div style="font-size:12px;font-weight:700;color:var(--text2);">📦 出貨明細</div><div style="display:flex;gap:5px;"><button class="btn btn-xs btn-secondary" style="color:var(--green);" onclick="openHandShipment('${d.cust.id}')">＋手寫出貨單</button><button class="btn btn-xs btn-secondary" style="color:var(--green);" onclick="openNoShipReturn(null,'${d.cust.id}')">＋退貨單</button></div></div>
           ${billedHtml}
           ${shipRows||`<div style="font-size:12px;color:var(--text3);">${billsHere.length?'沒有待結帳的出貨單':'無出貨單'}</div>`}
           ${cashDiscount&&checkedTotal>0?`<div style="text-align:right;margin-top:6px;font-size:12px;color:var(--text2);">小計 $${fmt(checkedTotal)} × ${100-cashDiscount}% = <strong style="color:var(--accent);">$${fmt(actualReceivable)}</strong></div>`:''}
@@ -5265,7 +5264,7 @@ function renderAccounting(){
   const list=G('accounting-list');
   if(list) list.innerHTML=rows.length?rows.join(''):'<div class="empty-state"><div class="empty-icon">💰</div>沒有符合的資料</div>';
   const summary=G('acc-summary');
-  if(summary) summary.innerHTML=`合計：<strong>$${totalReceivable.toLocaleString()}</strong>`;
+  if(summary) summary.innerHTML=`待結帳：<strong style="color:var(--accent);">$${totalReceivable.toLocaleString()}</strong>${totalBilled?`<br><span style="font-size:12px;color:var(--text3);">已結帳 $${totalBilled.toLocaleString()}</span>`:''}`;
 }
 
 const _accDetailOpen={};
