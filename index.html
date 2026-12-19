@@ -636,9 +636,6 @@ body.dg-active{cursor:grabbing;}
           <input id="lm-q" placeholder="搜尋商品名稱或條碼" oninput="lmSideRender()" style="width:100%;margin:6px 0;">
           <div id="lm-filter" style="display:flex;gap:6px;margin-bottom:6px;"></div>
           <div id="lm-list" class="lp-list"></div></div></div>
-      <div class="card lp-sec closed" data-sec="test"><div class="lp-sec-h" onclick="lpToggle('test')"><span>🧭 撿貨順序（照地圖）</span><span class="ar">▾</span></div>
-        <div class="lp-sec-b"><div id="lm-test"></div>
-        </div></div>
     </div>
   </div>
 </div>
@@ -3838,7 +3835,7 @@ function lmRouteRanks(list){
   const rr={};let n=0;plan.trips.forEach(t=>t.units.forEach(u=>{rr[u.pid]=n++;}));return rr;
 }
 function getPickSortedItems(items,orderId){
-  const cfg0=db.locConfig||{};
+  const cfg0={...(db.locConfig||{}),routeOn:false,center:null,routeOrders:{}}; // 路線規劃已停用：一律照原本順序
   let oid=orderId;if(!oid&&items){const o=db.orders.find(x=>x.items===items);if(o)oid=o.id;}
   // 是否用地圖：已經決定過就照決定；沒決定過，要有開關、有中心、這張單狀態已載入且還沒開始撿，才決定用
   let mapMode=false;
@@ -3879,7 +3876,7 @@ function getPickSortedItems(items,orderId){
     return (a.variant||'').localeCompare(b.variant||'');
   });
 }
-const PICK_MAP_ON=true; // 撿貨單上的位置小地圖（只是多顯示一塊，預設收合，不改變撿貨清單/順序/勾選）
+const PICK_MAP_ON=false; // 撿貨單上的位置小地圖（只是多顯示一塊，預設收合，不改變撿貨清單/順序/勾選）
 function lmPickMiniMap(items){
   if(!PICK_MAP_ON)return '';
   try{
@@ -6209,6 +6206,7 @@ function lmPickProd(pid){
   lmScrollTo('lm-shelf');
 }
 async function lmFurn(i){
+  return; // 放置區域設定已停用
   const M=LOC_MAPS[_lmFloor],b=M.blocks[i],id=M.fp+i;let n;
   if(b.t==='stair'){
     const v=await toastPrompt('「'+b.l+'」有幾階要放商品？（一階放一樣商品，從最下面數）','10');
