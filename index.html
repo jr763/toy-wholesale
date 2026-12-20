@@ -5010,7 +5010,7 @@ function shipAmountByUnit(items,cust){
   // cost:true＝輸入的就是進價（單價），不再套折扣規則
   (items||[]).forEach(i=>{const k=i.price+(i.cost?'c':'');g[k]=(g[k]||0)+i.qty;});
   const t=Object.keys(g).reduce((sum,k)=>{const c=k.endsWith('c'),pr=parseFloat(k);return sum+Math.round((c?pr:fn(pr))*g[k]*10)/10;},0);
-  return Math.round(t*10)/10;
+  return Math.round(t); // 整張單四捨五入到整數，才不會跟實際收付的金額有零頭誤差
 }
 let _currentPaymentKey=null;
 
@@ -5228,7 +5228,7 @@ function renderAccounting(){
     const checkedTotal=d.shipments.filter(s=>_isOn(s))
       .reduce((sum,s)=>sum+(s.total-shipAmountByUnit(s.returnItems,d.cust)),0);
     const cashDiscountAmt=cashDiscount?Math.round(checkedTotal*cashDiscount/100):0;
-    const actualReceivable=Math.round((checkedTotal-cashDiscountAmt)*10)/10;
+    const actualReceivable=Math.round(checkedTotal-cashDiscountAmt);
     const finalAmount=actualReceivable;
     totalReceivable+=actualReceivable;totalBilled+=billsHere.reduce((a,b)=>a+b.bill.amount,0);
     if(searchQ&&!d.cust.name.toLowerCase().includes(searchQ))return null;
