@@ -1277,6 +1277,7 @@ body.dg-active{cursor:grabbing;}
     <div class="modal-header"><h3>結帳</h3><button class="modal-close" onclick="closeModal('modal-checkout')">×</button></div>
     <div class="modal-body">
       <div id="co-info" style="font-size:14px;line-height:1.7;margin-bottom:10px;"></div>
+      <label id="co-disc-row" style="display:none;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:12px;font-size:14px;cursor:pointer;"><input type="checkbox" id="co-disc" onchange="coDiscChange()" style="width:18px;height:18px;"><span id="co-disc-txt" style="flex:1;"></span></label>
       <div style="font-size:13px;font-weight:700;margin-bottom:6px;">這筆帳算在幾月？</div>
       <div id="co-year" style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:8px;"></div>
       <div id="co-months" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;"></div>
@@ -5218,7 +5219,7 @@ function migrateBillRounding(){
           if(id.startsWith('nr_')){const r=(db.returns||[]).find(x=>x.id===id.slice(3));if(!r){ok=false;return;}sum-=shipAmountByUnit(r.priceItems,cust);}
           else{const s=db.shipments.find(x=>x.id===id);if(!s){ok=false;return;}sum+=shipGross(s.items,cust)-shipAmountByUnit(s.returnItems,cust);}
         });
-        if(ok){const cd=cust.paymentTerms?.cashDiscount||0;amt=Math.round(sum-(cd?Math.round(sum*cd/100):0));}
+        if(ok){const cd=b.noDisc?0:(cust.paymentTerms?.cashDiscount||0);amt=Math.round(sum-(cd?Math.round(sum*cd/100):0));}
       }
     }
     if(amt===null)amt=Math.round(b.amount);
@@ -5434,11 +5435,28 @@ let _co=null;
 function checkoutAccounting(custId, year, shipIds, amount){
   if(!shipIds||!shipIds.length||typeof amount!=='number'||isNaN(amount)){toastAlert('沒有勾選出貨單','warn');return;}
   const c=db.customers.find(x=>x.id===custId);
-  _co={custId,shipIds,amount,month:new Date().getMonth()+1,year:new Date().getFullYear()};
+  const _cust=c;const _cd=_cust?.paymentTerms?.cashDiscount||0;
+  let _sub=0;
+  shipIds.forEach(id=>{
+    if(id.startsWith('nr_')){const r=(db.returns||[]).find(x=>x.id===id.slice(3));if(r&&_cust)_sub-=shipAmountByUnit(r.priceItems,_cust);}
+    else{const s=db.shipments.find(x=>x.id===id);if(s&&_cust)_sub+=shipGross(s.items,_cust)-shipAmountByUnit(s.returnItems,_cust);}
+  });
+  _co={custId,shipIds,amount,sub:_sub,cd:_cd,useDisc:true,month:new Date().getMonth()+1,year:new Date().getFullYear()};
   const _ds=shipIds.map(id=>{const sh=db.shipments.find(x=>x.id===id);if(sh)return {d:sh.date||'',t:sh.handwritten?'手寫':''};const r=id.startsWith('nr_')?(db.returns||[]).find(x=>x.id===id.slice(3)):null;return r?{d:r.date||'',t:'退貨'}:{d:'',t:''};}).sort((a,b)=>a.d.localeCompare(b.d));
   const _dl=_ds.map(x=>`${(x.d||'').slice(5).replace('-','/')}${x.t?`<span style="color:var(--orange);font-size:11px;">(${x.t})</span>`:''}`).join('、');
-  G('co-info').innerHTML=`<strong>${c?c.name:''}</strong>　${shipIds.length} 張出貨單<div style="font-size:12px;color:var(--text2);margin:2px 0 4px;line-height:1.6;">${_dl}</div>結帳金額 <strong style="color:${amount<0?'var(--red)':'var(--accent)'};font-size:18px;">${amount<0?'-':''}$${Math.abs(amount).toLocaleString()}</strong>${amount<0?'<span style="font-size:12px;color:var(--text3);">　（只有退貨，等於扣款）</span>':''}`;
+  G('co-info').innerHTML=`<strong>${c?c.name:''}</strong>　${shipIds.length} 張出貨單<div style="font-size:12px;color:var(--text2);margin:2px 0 4px;line-height:1.6;">${_dl}</div><div id="co-amt"></div>`;
+  G('co-disc-row').style.display=_cd?'flex':'none';G('co-disc').checked=true;
+  coDiscChange();
   renderCoMonths();openModal('modal-checkout');
+}
+function coDiscChange(){
+  if(!_co)return;
+  _co.useDisc=_co.cd?G('co-disc').checked:false;
+  const d=_co.useDisc?Math.round(_co.sub*_co.cd/100):0;
+  _co.amount=Math.round(_co.sub-d);
+  if(_co.cd)G('co-disc-txt').innerHTML=`套用現金折扣 ${_co.cd}%　<span style="color:var(--text3);">${_co.useDisc?'-$'+fmt(d):'不折'}</span>`;
+  const a=_co.amount;
+  G('co-amt').innerHTML=`結帳金額 <strong style="color:${a<0?'var(--red)':'var(--accent)'};font-size:18px;">${a<0?'-':''}$${Math.abs(a).toLocaleString()}</strong>${a<0?'<span style="font-size:12px;color:var(--text3);">　（只有退貨，等於扣款）</span>':''}`;
 }
 function renderCoMonths(){
   G('co-year').innerHTML=`<button class="btn btn-xs btn-secondary" onclick="_co.year--;renderCoMonths()">◀</button><strong style="font-size:15px;">${_co.year} 年</strong><button class="btn btn-xs btn-secondary" onclick="_co.year++;renderCoMonths()">▶</button>`;
@@ -5449,7 +5467,8 @@ async function confirmCheckout(){
   if(!db.accountingBills)db.accountingBills={};
   const cy=_co.year;
   const key=_co.custId+'_'+cy+'_'+String(_co.month).padStart(2,'0')+'_'+Date.now().toString(36);
-  db.accountingBills[key]={amount:_co.amount, billedAt:Date.now(), year:String(cy), month:String(_co.month), custId:_co.custId, shipIds:[..._co.shipIds]};
+  db.accountingBills[key]={amount:_co.amount, billedAt:Date.now(), year:String(cy), month:String(_co.month), custId:_co.custId, shipIds:[..._co.shipIds], rounded:true};
+  if(_co.cd&&!_co.useDisc)db.accountingBills[key].noDisc=true;
   closeModal('modal-checkout');_co=null;
   await saveData('meta');
   renderAccounting();
