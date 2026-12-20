@@ -5118,8 +5118,19 @@ function calcInvoiceBreakdown(totalWithTax){
   const tax=totalWithTax-untaxed;
   return {untaxed,tax,total:totalWithTax};
 }
-function openInvoiceHelper(custId,amount){
+async function markInvoiced(){
+  const k=window._invHelperBill;const b=k&&(db.accountingBills||{})[k];if(!b)return;
+  b.invoiced=true;b.invoicedAt=Date.now();
+  closeModal('modal-invoice-helper');await saveData('meta');renderAccounting();toastAlert('已標記為已開發票','success');
+}
+async function unmarkInvoiced(k){
+  if(!await toastConfirm('取消「已開發票」標記？'))return;
+  const b=(db.accountingBills||{})[k];if(!b)return;
+  delete b.invoiced;delete b.invoicedAt;await saveData('meta');renderAccounting();
+}
+function openInvoiceHelper(custId,amount,billKey){
   const cust=db.customers.find(x=>x.id===custId);if(!cust)return;
+  window._invHelperBill=billKey||null;
   window._invHelperCustId=custId;
   window._invHelperAmount=amount;
   renderInvoiceHelper();
@@ -5150,7 +5161,8 @@ function renderInvoiceHelper(){
         <input id="inv-helper-amount" type="number" value="${amount}" style="flex:1;">
         <button class="btn btn-sm btn-secondary" onclick="window._invHelperAmount=parseFloat(G('inv-helper-amount').value)||0;renderInvoiceHelper()">重新試算</button>
       </div>
-    </div>`;
+    </div>
+    ${window._invHelperBill?`<div class="btn-row"><button class="btn btn-green" onclick="markInvoiced()">✓ 已開好發票（標記後這個圖示會消失）</button></div>`:''}`;
 }
 
 // ── 試算模式：勾選要的出貨單 → 馬上算出要開的發票金額。不鎖定、不存檔、不影響應收和結帳 ──
@@ -5240,7 +5252,7 @@ function renderAccounting(){
     const shipRows=d.shipments.filter(s=>!s.billInfo).map(rowHtml).join('');
     const billedHtml=billsHere.map(b=>{
       const open=!!_billOpen[b.key];
-      return `<div style="border:1px solid var(--border);border-radius:8px;margin-bottom:6px;background:var(--surface2);"><div style="display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13px;cursor:pointer;" onclick="toggleBillOpen('${b.key}')"><span style="color:var(--blue);font-weight:700;">✓ ${b.bill.month||'?'}月已結帳</span><span style="flex:1;color:var(--text3);font-size:11px;">${new Date(b.bill.billedAt).toLocaleDateString('zh-TW')} 結帳${(b.bill.shipIds||[]).length?'・'+b.bill.shipIds.length+' 張':''}</span><strong>$${fmt(b.bill.amount)}</strong><span style="color:var(--blue);font-size:12px;padding:2px 6px;">${open?'收起 ▲':'展開 ▼'}</span></div>${open?`<div style="padding:0 10px 6px;">${d.shipments.filter(s=>s.billInfo&&s.billInfo.key===b.key).map(rowHtml).join('')}</div>`:''}</div>`;
+      return `<div style="border:1px solid var(--border);border-radius:8px;margin-bottom:6px;background:var(--surface2);"><div style="display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13px;cursor:pointer;" onclick="toggleBillOpen('${b.key}')"><span style="color:var(--blue);font-weight:700;">✓ ${b.bill.month||'?'}月已結帳</span><span style="flex:1;color:var(--text3);font-size:11px;">${new Date(b.bill.billedAt).toLocaleDateString('zh-TW')} 結帳${(b.bill.shipIds||[]).length?'・'+b.bill.shipIds.length+' 張':''}</span><strong>$${fmt(b.bill.amount)}</strong>${b.bill.invoiced?`<span style="font-size:11px;color:var(--green);" onclick="event.stopPropagation();unmarkInvoiced('${b.key}')">✓ 已開發票</span>`:`<button class="btn btn-xs btn-secondary" style="padding:2px 7px;" title="發票試算／標記已開" onclick="event.stopPropagation();openInvoiceHelper('${d.cust.id}',${b.bill.amount},'${b.key}')">🧾</button>`}<span style="color:var(--blue);font-size:12px;padding:2px 6px;">${open?'收起 ▲':'展開 ▼'}</span></div>${open?`<div style="padding:0 10px 6px;">${d.shipments.filter(s=>s.billInfo&&s.billInfo.key===b.key).map(rowHtml).join('')}</div>`:''}</div>`;
     }).join('');
 
     return `<div class="card" style="margin-bottom:10px;">
