@@ -5114,6 +5114,8 @@ function calcAccountingData(year, month, custId){
 // ── 發票試算（三聯式，5% 營業稅）───────────────
 // 純計算功能，不串接任何外部服務。輸入含稅總額，反推未稅金額跟稅額，
 // 排版成方便照抄手開發票的格式。統編/抬頭直接從客戶資料帶出。
+// 發票總計＝結帳金額（全部算完、含現金折扣）先扣 5%，四捨五入到整數
+function invoiceTotalOf(amount){return Math.round(amount*0.95);}
 function calcInvoiceBreakdown(totalWithTax){
   // 三聯式：金額欄通常填「未稅」，稅額欄填 5%，兩者相加＝總計（含稅）
   // 反推：未稅金額 = 含稅總額 ÷ 1.05（四捨五入取整數），稅額 = 含稅總額 - 未稅金額
@@ -5141,8 +5143,9 @@ function openInvoiceHelper(custId,amount,billKey){
 }
 function renderInvoiceHelper(){
   const cust=db.customers.find(x=>x.id===window._invHelperCustId);if(!cust)return;
-  const amount=window._invHelperAmount||0;
-  const b=calcInvoiceBreakdown(amount);
+  const amount=window._invHelperAmount||0;          // 結帳金額（算完、含現金折扣）
+  const invTotal=invoiceTotalOf(amount);            // 發票總計＝結帳金額先扣 5%
+  const b=calcInvoiceBreakdown(invTotal);
   const title=cust.invoiceTitle||cust.name;
   const taxId=cust.taxId||'';
   const body=G('invoice-helper-body');if(!body)return;
@@ -5152,14 +5155,16 @@ function renderInvoiceHelper(){
       <div style="display:flex;justify-content:space-between;"><span style="color:var(--text2);">買受人抬頭</span><strong>${title}</strong></div>
       <div style="display:flex;justify-content:space-between;"><span style="color:var(--text2);">統一編號</span><strong style="font-family:monospace;">${taxId||'（未設定）'}</strong></div>
       <div style="border-top:1px dashed var(--border);margin:6px 0;"></div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--text2);">結帳金額</span><span>$${fmt(amount)}</span></div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--text2);">先扣 5%</span><span style="color:var(--red);">-$${fmt(amount-invTotal)}</span></div>
       <div style="display:flex;justify-content:space-between;"><span style="color:var(--text2);">銷售額（未稅）</span><strong>$${fmt(b.untaxed)}</strong></div>
       <div style="display:flex;justify-content:space-between;"><span style="color:var(--text2);">營業稅額（5%）</span><strong>$${fmt(b.tax)}</strong></div>
       <div style="border-top:1px dashed var(--border);margin:6px 0;"></div>
       <div style="display:flex;justify-content:space-between;font-size:16px;"><span>總計（含稅）</span><strong style="color:var(--accent);">$${fmt(b.total)}</strong></div>
     </div>
-    <div style="font-size:11px;color:var(--text3);margin-top:10px;">照這個「銷售額」「稅額」「總計」三個數字，分別填到發票上對應的欄位就可以了。金額是用你目前「應收金額」（含稅總額）反推的，如果跟實際要開的金額不同，可以手動調整：</div>
+    <div style="font-size:11px;color:var(--text3);margin-top:10px;">照這個「銷售額」「稅額」「總計」三個數字，分別填到發票上對應的欄位。發票總計＝結帳金額先扣 5%，銷售額＝總計 ÷ 1.05，稅額＝總計 − 銷售額；如果跟實際要開的不同，可以改下面的結帳金額重新試算。</div>
     <div class="form-group" style="margin-top:8px;">
-      <label>含稅總金額（可手動調整重新試算）</label>
+      <label>結帳金額（可手動調整重新試算）</label>
       <div style="display:flex;gap:8px;">
         <input id="inv-helper-amount" type="number" value="${amount}" style="flex:1;">
         <button class="btn btn-sm btn-secondary" onclick="window._invHelperAmount=parseFloat(G('inv-helper-amount').value)||0;renderInvoiceHelper()">重新試算</button>
@@ -5303,7 +5308,7 @@ function renderAccounting(){
 
       <!-- 發票預覽：依下面勾選的出貨單即時計算，不鎖定、不影響結帳 -->
       ${(()=>{const n=d.shipments.filter(s=>_isOn(s)).length;if(!n)return '';
-        return `<div style="background:var(--surface2);border-radius:10px;padding:8px 12px;margin:8px 0;font-size:14px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:var(--text2);">🧾 要開的發票（含稅）</span><strong style="color:var(--accent);font-size:17px;">$${fmt(actualReceivable)}</strong></div>${cashDiscountRaw?`<label style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12px;color:var(--text2);cursor:pointer;"><input type="checkbox" ${_accNoDisc[d.cust.id]?'':'checked'} onchange="toggleAccDisc('${d.cust.id}')" style="width:16px;height:16px;">套用現金折扣 ${cashDiscountRaw}%${cashDiscountAmt?`（-$${fmt(cashDiscountAmt)}）`:''}</label>`:''}</div>`;})()}
+        return `<div style="background:var(--surface2);border-radius:10px;padding:8px 12px;margin:8px 0;font-size:14px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:var(--text2);">🧾 要開的發票（扣 5% 後）</span><strong style="color:var(--accent);font-size:17px;">$${fmt(invoiceTotalOf(actualReceivable))}</strong></div>${cashDiscountRaw?`<label style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12px;color:var(--text2);cursor:pointer;"><input type="checkbox" ${_accNoDisc[d.cust.id]?'':'checked'} onchange="toggleAccDisc('${d.cust.id}')" style="width:16px;height:16px;">套用現金折扣 ${cashDiscountRaw}%${cashDiscountAmt?`（-$${fmt(cashDiscountAmt)}）`:''}</label>`:''}</div>`;})()}
       <!-- 展開明細 -->
       <div id="acc-detail-${custKey}" style="display:${_accDetailOpen[custKey]!==false?'block':'none'};margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
         <!-- 出貨單明細 -->
