@@ -5298,13 +5298,8 @@ function renderAccounting(){
       </div>
 
       <!-- 發票預覽：依下面勾選的出貨單即時計算，不鎖定、不影響結帳 -->
-      ${(()=>{const n=d.shipments.filter(s=>_isOn(s)).length;if(!n)return '';const b=calcInvoiceBreakdown(actualReceivable);const sub=Math.round(checkedTotal*10)/10;
-        return `<div style="background:var(--surface2);border-radius:10px;padding:10px 12px;margin:8px 0;font-size:13px;line-height:1.8;">
-          <div style="display:flex;justify-content:space-between;"><span style="color:var(--text2);">🧾 發票預覽・已勾 ${n} 張，小計</span><strong>$${fmt(sub)}</strong></div>
-          ${cashDiscount?`<div style="display:flex;justify-content:space-between;"><span style="color:var(--text2);">現金折扣 ${cashDiscount}%</span><strong style="color:var(--red);">-$${fmt(cashDiscountAmt)}</strong></div>`:''}
-          <div style="display:flex;justify-content:space-between;border-top:1px dashed var(--border);margin-top:3px;padding-top:3px;font-size:16px;"><span>要開的發票（含稅）</span><strong style="color:var(--accent);">$${fmt(actualReceivable)}</strong></div>
-          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text2);"><span>銷售額（未稅）$${fmt(b.untaxed)}</span><span>營業稅 $${fmt(b.tax)}</span></div>
-        </div>`;})()}
+      ${(()=>{const n=d.shipments.filter(s=>_isOn(s)).length;if(!n)return '';
+        return `<div style="background:var(--surface2);border-radius:10px;padding:8px 12px;margin:8px 0;display:flex;justify-content:space-between;align-items:center;font-size:14px;"><span style="color:var(--text2);">🧾 要開的發票（含稅）</span><strong style="color:var(--accent);font-size:17px;">$${fmt(actualReceivable)}</strong></div>`;})()}
       <!-- 展開明細 -->
       <div id="acc-detail-${custKey}" style="display:${_accDetailOpen[custKey]!==false?'block':'none'};margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
         <!-- 出貨單明細 -->
