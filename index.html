@@ -5202,7 +5202,31 @@ function accTrialPanel(k,d,cashDiscount){
     ${rows||'<div style="font-size:12px;color:var(--text3);">無出貨單</div>'}
   </div>`;
 }
+// 一次性：把「還沒套用整數四捨五入」的舊結帳金額改成整數（出貨單本身是即時計算，已自動套用）
+function migrateBillRounding(){
+  const bills=db.accountingBills||{};let changed=0;
+  Object.keys(bills).forEach(k=>{
+    const b=bills[k];if(!b||b.rounded)return;
+    let amt=null;
+    if(b.shipIds&&b.shipIds.length&&b.custId){
+      const cust=db.customers.find(c=>c.id===b.custId);
+      if(cust){
+        let sum=0,ok=true;
+        b.shipIds.forEach(id=>{
+          if(id.startsWith('nr_')){const r=(db.returns||[]).find(x=>x.id===id.slice(3));if(!r){ok=false;return;}sum-=shipAmountByUnit(r.priceItems,cust);}
+          else{const s=db.shipments.find(x=>x.id===id);if(!s){ok=false;return;}sum+=shipAmountByUnit(s.items,cust)-shipAmountByUnit(s.returnItems,cust);}
+        });
+        if(ok){const cd=cust.paymentTerms?.cashDiscount||0;amt=Math.round(sum-(cd?Math.round(sum*cd/100):0));}
+      }
+    }
+    if(amt===null)amt=Math.round(b.amount);
+    if(amt!==b.amount)changed++;
+    b.amount=amt;b.rounded=true;
+  });
+  return changed;
+}
 function renderAccounting(){
+  if(!window._billMig&&db.accountingBills&&Object.keys(db.accountingBills).length){window._billMig=true;try{if(migrateBillRounding()>=0)saveData('meta');}catch(e){console.error(e);}}
   const yearSel=G('acc-year');
   if(yearSel){
     const years=getAccountingYears();
