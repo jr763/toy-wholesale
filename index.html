@@ -5780,8 +5780,14 @@ const _wk=['日','一','二','三','四','五','六'];
 
 function anCustName(id){const c=db.customers.find(x=>x.id===id);return c?c.name:'（已刪除客戶）';}
 function anShipTotal(sh){
-  const g=(sh.items||[]).reduce((n,i)=>n+i.qty*i.price,0);
-  const r=(sh.returnItems||[]).reduce((n,i)=>n+i.qty*i.price,0);
+  // 跟算帳同一套：單價（依客戶進價規則）× 數量，整張單四捨五入到整數
+  const o=(typeof _analyticsOrders!=='undefined'?_analyticsOrders:[]).find(x=>x.id===sh.orderId);
+  const cust=db.customers.find(c=>c.id===(o?o.customerId:sh.customerId));
+  if(!cust){
+    const g0=(sh.items||[]).reduce((n,i)=>n+i.qty*i.price,0),r0=(sh.returnItems||[]).reduce((n,i)=>n+i.qty*i.price,0);
+    return {gross:g0,ret:r0,net:g0-r0};
+  }
+  const g=shipAmountByUnit(sh.items,cust),r=shipAmountByUnit(sh.returnItems,cust);
   return {gross:g,ret:r,net:g-r};
 }
 // 取出符合年月的出貨單；路線日期 = 該出貨單所屬抄貨單的日期（沒有就用出貨日）
@@ -5795,7 +5801,7 @@ function anShipments(year,month){
   const _sup=anSuperseded();
   return _analyticsShipments.filter(sh=>!_sup.has(sh.id)).map(sh=>{
     const o=_analyticsOrders.find(x=>x.id===sh.orderId);
-    return {sh,custId:o?o.customerId:'',routeDate:(o&&o.date)||sh.date||''};
+    return {sh,custId:o?o.customerId:(sh.customerId||''),routeDate:(o&&o.date)||sh.date||''};
   }).filter(x=>{
     if(!x.routeDate)return false;
     if(year&&!x.routeDate.startsWith(year))return false;
