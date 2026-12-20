@@ -4380,7 +4380,7 @@ function renderShipments(){
   list.innerHTML=rows.map(s=>{
     const o=shipOrder(s);
     const c=o?db.customers.find(x=>x.id===o.customerId):null;
-    const total=shipAmountByUnit(s.items,c);
+    const total=shipGross(s.items,c);
     return `<div class="card" style="margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:7px;">
         <div>
@@ -4446,7 +4446,7 @@ function renderHwRows(){
   G('hw-rows').innerHTML=_hwRows.map((r,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px;"><span>${r.cost?'<span style="font-size:11px;color:var(--orange);">進價</span> ':''}$${fmt(r.price)} × ${r.qty}</span><button class="btn btn-xs btn-secondary" onclick="_hwRows.splice(${i},1);renderHwRows()">✕</button></div>`).join('');
   const cust=db.customers.find(c=>c.id===G('hw-cust').value);
   const sum=_hwRows.reduce((s,r)=>s+r.price*r.qty,0);
-  G('hw-total').innerHTML=_hwRows.length?`售價合計 $${fmt(sum)}${cust?`　｜　出貨金額（單價）<strong style="color:var(--accent);">$${fmt(shipAmountByUnit(_hwRows,cust))}</strong>`:''}`:'';
+  G('hw-total').innerHTML=_hwRows.length?`售價合計 $${fmt(sum)}${cust?`　｜　出貨金額（單價）<strong style="color:var(--accent);">$${fmt(shipGross(_hwRows,cust))}</strong>`:''}`:'';
 }
 async function saveHandShipment(){
   const cid=G('hw-cust').value;
@@ -4550,7 +4550,7 @@ function fillReturnShipOptions(selId){
   const cid=G('r-cust')?.value;
   const ships=cid?db.shipments.filter(sh=>{const od=shipOrder(sh);return od&&od.customerId===cid;}).sort((a,b)=>(b.date||'').localeCompare(a.date||'')):[];
   el.innerHTML='<option value="">-- 不對應（只記退貨，不扣應收）--</option>'+ships.map(sh=>{
-    const _od=shipOrder(sh);const total=shipAmountByUnit(sh.items,_od?db.customers.find(x=>x.id===_od.customerId):null);
+    const _od=shipOrder(sh);const total=shipGross(sh.items,_od?db.customers.find(x=>x.id===_od.customerId):null);
     return `<option value="${sh.id}">${sh.date||''}　出貨 $${fmt(total)}</option>`;
   }).join('');
   if(selId)el.value=selId;
@@ -4838,7 +4838,7 @@ function renderEditShipOriginal(){
   const priceMap={};
   _editShipItems.forEach(i=>{const k=i.price+(i.cost?'c':'');priceMap[k]=(priceMap[k]||0)+i.qty;});
   const rows=Object.entries(priceMap).sort((a,b)=>parseFloat(a[0])-parseFloat(b[0]));
-  const total=shipAmountByUnit(_editShipItems,_editShipCust);const uf=shipUnitFn(_editShipCust);
+  const total=shipGross(_editShipItems,_editShipCust);const uf=shipUnitFn(_editShipCust);
   el.innerHTML=`<div class="table-wrap"><table>
     <thead><tr><th>售價</th><th>單價</th><th>數量</th><th>小計</th></tr></thead>
     <tbody>${rows.map(([price,qty])=>`<tr>
@@ -4901,7 +4901,7 @@ function addReturnToShipment(){
 
 function renderEditShipTotal(){
   const el=G('edit-ship-total');if(!el)return;
-  const shipTotal=shipAmountByUnit(_editShipItems,_editShipCust);
+  const shipTotal=shipGross(_editShipItems,_editShipCust);
   const retTotal=shipAmountByUnit(_editShipReturnItems,_editShipCust);
   const actual=shipTotal-retTotal;
   el.innerHTML=`
@@ -5010,8 +5010,10 @@ function shipAmountByUnit(items,cust){
   // cost:true＝輸入的就是進價（單價），不再套折扣規則
   (items||[]).forEach(i=>{const k=i.price+(i.cost?'c':'');g[k]=(g[k]||0)+i.qty;});
   const t=Object.keys(g).reduce((sum,k)=>{const c=k.endsWith('c'),pr=parseFloat(k);return sum+Math.round((c?pr:fn(pr))*g[k]*10)/10;},0);
-  return Math.round(t); // 整張單四捨五入到整數，才不會跟實際收付的金額有零頭誤差
+  return Math.round(t*10)/10;
 }
+// 出貨單「總金額」（出貨部分）四捨五入到整數；退貨維持原本的小數，不另外進位
+function shipGross(items,cust){return Math.round(shipAmountByUnit(items,cust));}
 let _currentPaymentKey=null;
 
 function getAccountingYears(){
@@ -5078,7 +5080,7 @@ function calcAccountingData(year, month, custId){
     if(!cust)return;
     const cid=cust.id;
     if(!custMap[cid])custMap[cid]={cust,shipments:[],total:0};
-    const total=shipAmountByUnit(s.items,cust);
+    const total=shipGross(s.items,cust);
     const isSup=_sup.has(s.id);
     custMap[cid].shipments.push({...s,total,superseded:isSup});
     if(!isSup)custMap[cid].total+=total;
@@ -5214,7 +5216,7 @@ function migrateBillRounding(){
         let sum=0,ok=true;
         b.shipIds.forEach(id=>{
           if(id.startsWith('nr_')){const r=(db.returns||[]).find(x=>x.id===id.slice(3));if(!r){ok=false;return;}sum-=shipAmountByUnit(r.priceItems,cust);}
-          else{const s=db.shipments.find(x=>x.id===id);if(!s){ok=false;return;}sum+=shipAmountByUnit(s.items,cust)-shipAmountByUnit(s.returnItems,cust);}
+          else{const s=db.shipments.find(x=>x.id===id);if(!s){ok=false;return;}sum+=shipGross(s.items,cust)-shipAmountByUnit(s.returnItems,cust);}
         });
         if(ok){const cd=cust.paymentTerms?.cashDiscount||0;amt=Math.round(sum-(cd?Math.round(sum*cd/100):0));}
       }
@@ -5782,7 +5784,7 @@ function anShipTotal(sh){
     const g0=(sh.items||[]).reduce((n,i)=>n+i.qty*i.price,0),r0=(sh.returnItems||[]).reduce((n,i)=>n+i.qty*i.price,0);
     return {gross:g0,ret:r0,net:g0-r0};
   }
-  const g=shipAmountByUnit(sh.items,cust),r=shipAmountByUnit(sh.returnItems,cust);
+  const g=shipGross(sh.items,cust),r=shipAmountByUnit(sh.returnItems,cust);
   return {gross:g,ret:r,net:g-r};
 }
 // 取出符合年月的出貨單；路線日期 = 該出貨單所屬抄貨單的日期（沒有就用出貨日）
